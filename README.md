@@ -1,58 +1,36 @@
-# Most
+# ![Most logo with the stroykov mark](docs/most-banner.svg)
 
-VPN-клиент для Windows x64 на Go, Electron и Xray. Нажмите **Add subscription**, вставьте HTTPS-ссылку и отправьте форму. Выберите сервер и нажмите кнопку подключения. Для смены сервера отключите VPN.
+Most is a VPN client for Windows x64. Import a VLESS subscription from your provider, choose a server, and connect. Most routes IPv4 and IPv6 traffic through an Xray tunnel. It encrypts the saved server list with the Windows Data Protection API.
 
-Первая версия принимает обычные подписки со списком `vless://` в тексте или Base64. Поддерживаются VLESS с TLS или REALITY и транспорты RAW, WebSocket, gRPC и XHTTP. Для `happ://crypto…` запросите у провайдера обычную HTTPS-ссылку.
+## Subscription compatibility
 
-## Запуск
+Most accepts HTTPS subscriptions containing a list of `vless://` links in plain text or Base64. TLS works with RAW (TCP), WebSocket, gRPC, and XHTTP. REALITY works with RAW (TCP), gRPC, and XHTTP.
 
-Установите Node.js 22.12 или новее и Go 1.27 или новее. Перед первым запуском установите зависимости в PowerShell из корня проекта.
+If your provider gave you a `happ://crypto…` link, ask for a standard HTTPS subscription URL.
+
+## Run from source
+
+On Windows x64, install Node.js 22.12 or later and Go 1.27 or later. Make sure both are on your PATH. [Download Node.js](https://nodejs.org/en/download) · [Download Go](https://go.dev/dl/)
+
+Clone this repository and open PowerShell in its root. Install dependencies, then build and launch Most.
 
 ```powershell
 npm.cmd ci
-```
-
-Чтобы собрать и запустить Most, выполните в обычном PowerShell из корня проекта.
-
-```powershell
 .\start.cmd
 ```
 
-Подтвердите запрос Windows на повышение прав, когда он появится. Права администратора нужны для виртуального адаптера.
+Approve the Windows administrator prompt. Most needs it to set up the virtual network adapter. To launch again without rebuilding, run `npm.cmd start`.
 
-Чтобы запустить готовую сборку, выполните `npm.cmd start`.
+## Connect to a VPN
 
-Сборка скачивает Wintun с официального сайта и проверяет SHA-256 его архива. [Документация Xray TUN](https://xtls.github.io/en/config/inbounds/tun.html) · [Wintun](https://www.wintun.net/)
+1. Select **Add subscription**, paste your provider's HTTPS URL, and submit the form.
+2. Select a server.
+3. Select the power button to connect. The connection timer starts once Most verifies the tunnel.
 
-После выбора сервера Xray подключает TUN с маршрутами по умолчанию для IPv4 и IPv6. Таймер подключения запускается после успешного HTTPS-запроса через TUN к `1.1.1.1`. Клиент повторяет этот запрос во время работы VPN. Закрытие окна останавливает VPN. Правил для отдельных приложений и сайтов в этой версии нет.
+Disconnect before switching servers. Closing Most also disconnects the VPN.
 
-Список серверов и выбор сохраняются в профиле Windows в зашифрованном виде. Ссылка на подписку нужна только для загрузки списка.
+## Contributing
 
-## Коммиты
+Read the [contribution guide](CONTRIBUTING.md) for branch, commit, and pull request conventions.
 
-Первая строка сообщения содержит ветку происхождения и заголовок в формате Conventional Commits.
-
-```text
-<origin-branch> 🌉 <type>[(scope)][!]: <description>
-
-main 🌉 chore: initialize repository
-issue/12-connection-status 🌉 fix(ui): show connection errors
-```
-
-Пишите описание на английском, а тип указывайте строчными буквами. `scope` необязателен. Уложите всю первую строку в 100 символов. Для несовместимого изменения используйте `!`, отметку `BREAKING CHANGE:` в подвале сообщения или оба варианта.
-
-В Git-репозитории `npm.cmd ci` устанавливает хуки. Передайте `git commit` часть сообщения после `🌉`.
-
-```powershell
-git commit -m "fix(ui): show connection errors"
-```
-
-Хуки добавляют префикс текущей ветки и проверяют сообщение. Готовый префикс сохраняется при `amend`, `cherry-pick` и `rebase`. Допустимы `main` и `issue/<номер>-<название>`. В номере задачи нет ведущих нулей. Название состоит из строчных латинских букв и цифр, части разделены дефисом.
-
-GitHub Actions проверяет всю историю текущей ветки при push и в PR к `main`. Чтобы выполнить ту же проверку локально, запустите `npm.cmd run lint:commits`.
-
-### Pull requests
-
-Открывайте PR из ветки `issue/<номер>-<название>`. Заголовок PR использует формат коммита с префиксом исходной ветки. Укажите `Closes #<номер>` в описании PR. При squash merge сохраните заголовок PR как заголовок коммита. Прямые коммиты в `main` допустимы.
-
-После создания репозитория на GitHub включите **Allow squash merging** и выберите **Pull request title** в качестве сообщения squash-коммита по умолчанию. [Настройка squash merge на GitHub](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/configuring-commit-squashing-for-pull-requests)
+Made by [stroykov](https://github.com/stroykov).
