@@ -2,13 +2,15 @@
 
 ## Commits
 
-Run `npm.cmd ci` in your Git checkout to install the commit hooks. Write a Conventional Commit when you commit.
+Run `npm.cmd ci` in your Git checkout to install the commit hooks. Use the Conventional Commits format.
 
 ```powershell
 git commit -m "fix(ui): show connection errors"
 ```
 
 The hooks add the current branch and `🌉` before the Conventional Commit text, then check the message. They preserve an existing prefix during amend, cherry-pick, and rebase.
+
+Write the description in English and the type in lowercase. The scope is optional. Keep the entire first line within 100 characters, including the branch prefix.
 
 Use `main` or `issue/<number>-<slug>` as the branch name. Use an issue number without leading zeros. Use lowercase letters and digits in the slug, with hyphens between words.
 
