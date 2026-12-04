@@ -211,12 +211,14 @@ function closeImport() {
 
 function render() {
   const status = state?.status ?? (errors.connection ? 'unavailable' : 'loading');
-  const view = views[status];
+  const switching = status === 'stoppingForSwitch' || status === 'connectingForSwitch';
+  const view = views[switching ? 'disconnecting' : status];
   const servers = state?.servers ?? [];
   const hasServers = servers.length > 0;
   const hasSelection = servers.some(({ id }) => id === state?.selectedId);
   const canEdit = status === 'disconnected' || status === 'error';
   const canImport = canEdit && !pending;
+  const canSelect = status === 'connected' ? !pending : canEdit && (!pending || pending === 'select');
   const latency = state?.latency;
   const checkingLatency = Boolean(latency?.running);
 
@@ -224,7 +226,8 @@ function render() {
   app.dataset.connectionStatus = status;
   if (statusAnnouncement.textContent !== view.title) statusAnnouncement.textContent = view.title;
   connectionButton.setAttribute('aria-label', view.action);
-  connectionButton.title = view.action;
+  if (switching) connectionButton.removeAttribute('title');
+  else connectionButton.title = view.action;
 
   const powerDisabled = Boolean(pending) ||
     !(status === 'connected' || status === 'connecting' || (canEdit && hasSelection));
@@ -256,10 +259,9 @@ function render() {
 
   const detail = status === 'loading' ? 'Loading servers…'
     : status === 'unavailable' ? 'Server list unavailable.'
-      : status === 'connected' ? 'Disconnect to switch servers'
-        : !hasServers ? 'No servers yet' : '';
+      : !hasServers ? 'No servers yet' : '';
   serverPanel.hidden = !hasServers;
-  serverChoices.disabled = !canEdit || Boolean(pending && pending !== 'select');
+  serverChoices.disabled = !canSelect;
   renderServers(servers, state?.selectedId, latency);
 
   latencyButton.disabled = !hasServers || workerUnavailable || latencyRequestPending || checkingLatency || pending === 'import';
@@ -404,7 +406,8 @@ serverList.addEventListener('change', (event) => {
   }
   if (radio.value === state.selectedId) return;
 
-  void run('select', () => vpnClient.selectServer(radio.value), 'Could not select the server.');
+  const selectServer = state.status === 'connected' ? vpnClient.switchServer : vpnClient.selectServer;
+  void run('select', () => selectServer(radio.value), 'Could not select the server.');
 });
 
 connectionButton.addEventListener('click', () => {

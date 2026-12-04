@@ -40,7 +40,7 @@ type latencyEvent struct {
 func (app *controller) resumeLatency(ctx context.Context) {
 	progress := app.state.Latency
 	if app.latency != nil || progress == nil || !progress.Running ||
-		app.state.Status == connecting || app.state.Status == disconnecting {
+		app.state.Status.transitioning() {
 		return
 	}
 	pending := make([]subscription.Server, 0, len(app.servers)-len(progress.Results))

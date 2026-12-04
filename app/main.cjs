@@ -22,7 +22,7 @@ const assets = new Map([
   ['tunnel://app/prototype/author-logo.svg', ['prototype/author-logo.svg', 'image/svg+xml']],
   ['tunnel://app/prototype/fonts/inter.ttf', ['prototype/fonts/inter.ttf', 'font/ttf']],
 ]);
-const methods = new Set(['getState', 'importSubscription', 'selectServer', 'connect', 'disconnect', 'checkLatency']);
+const methods = new Set(['getState', 'importSubscription', 'selectServer', 'switchServer', 'connect', 'disconnect', 'checkLatency']);
 let window;
 let worker;
 let quitting = false;

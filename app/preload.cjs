@@ -10,6 +10,7 @@ contextBridge.exposeInMainWorld('vpn', {
   getState: () => request('getState'),
   importSubscription: (url) => request('importSubscription', url),
   selectServer: (id) => request('selectServer', id),
+  switchServer: (id) => request('switchServer', id),
   connect: () => request('connect'),
   disconnect: () => request('disconnect'),
   checkLatency: () => request('checkLatency'),

@@ -17,12 +17,23 @@ import (
 type status string
 
 const (
-	disconnected  status = "disconnected"
-	connecting    status = "connecting"
-	connected     status = "connected"
-	disconnecting status = "disconnecting"
-	failed        status = "error"
+	disconnected        status = "disconnected"
+	connecting          status = "connecting"
+	connected           status = "connected"
+	disconnecting       status = "disconnecting"
+	stoppingForSwitch   status = "stoppingForSwitch"
+	connectingForSwitch status = "connectingForSwitch"
+	failed              status = "error"
 )
+
+func (s status) transitioning() bool {
+	switch s {
+	case connecting, disconnecting, stoppingForSwitch, connectingForSwitch:
+		return true
+	default:
+		return false
+	}
+}
 
 type snapshot struct {
 	Status      status           `json:"status"`
@@ -55,11 +66,12 @@ type message struct {
 }
 
 type controller struct {
-	state   snapshot
-	servers []subscription.Server
-	path    string
-	engine  *engineProcess
-	latency *latencyRun
+	state        snapshot
+	servers      []subscription.Server
+	path         string
+	engine       *engineProcess
+	latency      *latencyRun
+	launchEngine func(json.RawMessage) (*engineProcess, error)
 }
 
 func main() {
@@ -78,7 +90,7 @@ func main() {
 }
 
 func runController(path string) error {
-	app := controller{path: path, state: snapshot{Status: disconnected}}
+	app := controller{path: path, state: snapshot{Status: disconnected}, launchEngine: startEngine}
 	defer func() {
 		app.clearLatency()
 		if app.engine != nil {
@@ -133,6 +145,9 @@ func runController(path string) error {
 				return err
 			}
 		case event := <-events:
+			if ctx.Err() != nil {
+				return nil
+			}
 			app.update(event)
 			if err := output.Encode(message{State: &app.state}); err != nil {
 				return err
@@ -155,6 +170,7 @@ func runController(path string) error {
 }
 
 func (app *controller) handle(ctx context.Context, input request) error {
+	current := app.state.Status
 	switch input.Method {
 	case "getState":
 		return nil
@@ -168,15 +184,30 @@ func (app *controller) handle(ctx context.Context, input request) error {
 				Results: make(map[string]latencyResult, len(app.servers)),
 			}
 		}
-	case "importSubscription", "selectServer":
-		if app.engine != nil {
-			return errors.New("Disconnect the VPN before updating the server list or choosing another server.")
+	case "selectServer", "switchServer":
+		if current.transitioning() {
+			return errors.New("Choose a server after the VPN finishes connecting or disconnecting.")
 		}
-		if input.Method == "selectServer" {
-			if app.findServer(input.Value) == nil {
-				return errors.New("This server is no longer available.")
-			}
-			return app.setProfiles(app.servers, input.Value)
+		server := app.findServer(input.Value)
+		if server == nil {
+			return errors.New("This server is no longer available.")
+		}
+		if current == connected && input.Value == app.state.SelectedID {
+			return nil
+		}
+		if err := app.setProfiles(app.servers, input.Value); err != nil {
+			return err
+		}
+		if current == connected {
+			app.stopConnection(stoppingForSwitch)
+		} else if input.Method == "switchServer" {
+			app.startConnection(server, connectingForSwitch)
+		} else {
+			app.setStatus(disconnected, "")
+		}
+	case "importSubscription":
+		if current == connected || current.transitioning() {
+			return errors.New("Disconnect the VPN before updating the server list.")
 		}
 		servers, err := subscription.Fetch(ctx, input.Value)
 		if err != nil {
@@ -193,28 +224,22 @@ func (app *controller) handle(ctx context.Context, input request) error {
 			return err
 		}
 		app.clearLatency()
+		app.setStatus(disconnected, "")
 	case "connect":
-		if app.engine != nil {
+		if current == connected || current.transitioning() {
 			return nil
 		}
 		server := app.findServer(app.state.SelectedID)
 		if server == nil {
 			return errors.New("Import a subscription and choose a server.")
 		}
-		app.pauseLatency()
-		engine, err := startEngine(server.Outbound)
-		if err != nil {
-			app.setStatus(failed, err.Error())
-			return nil
-		}
-		app.engine = engine
-		app.setStatus(connecting, "")
+		app.startConnection(server, connecting)
 	case "disconnect":
-		if app.engine != nil {
-			app.pauseLatency()
-			app.setStatus(disconnecting, "")
-			app.engine.stop()
-		} else {
+		switch current {
+		case connected, connecting:
+			app.stopConnection(disconnecting)
+		case disconnecting, stoppingForSwitch, connectingForSwitch:
+		default:
 			app.setStatus(disconnected, "")
 		}
 	default:
@@ -223,16 +248,41 @@ func (app *controller) handle(ctx context.Context, input request) error {
 	return nil
 }
 
+func (app *controller) startConnection(server *subscription.Server, next status) {
+	app.pauseLatency()
+	engine, err := app.launchEngine(server.Outbound)
+	if err != nil {
+		app.setStatus(failed, err.Error())
+		return
+	}
+	app.engine = engine
+	app.setStatus(next, "")
+}
+
+func (app *controller) stopConnection(next status) {
+	app.pauseLatency()
+	app.setStatus(next, "")
+	app.engine.stop()
+}
+
 func (app *controller) update(event engineEvent) {
 	if event.ready {
-		if app.state.Status == connecting {
+		if app.state.Status == connecting || app.state.Status == connectingForSwitch {
 			app.setStatus(connected, "")
 		}
 		return
 	}
 	app.engine = nil
+	if app.state.Status == stoppingForSwitch {
+		app.startConnection(app.findServer(app.state.SelectedID), connectingForSwitch)
+		return
+	}
 	if event.error != "" {
 		app.setStatus(failed, event.error)
+		return
+	}
+	if app.state.Status == connectingForSwitch {
+		app.setStatus(failed, "The VPN process exited before the connection was ready.")
 		return
 	}
 	app.setStatus(disconnected, "")
@@ -261,7 +311,6 @@ func (app *controller) setProfiles(servers []subscription.Server, selected strin
 		return errors.New("Couldn't save the server list on this computer.")
 	}
 	app.replaceProfiles(servers, selected)
-	app.setStatus(disconnected, "")
 	return nil
 }
 
