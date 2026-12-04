@@ -1,0 +1,133 @@
+name: Publish Most to GitLab
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Preview a Windows release or publish an approved preview
+        type: choice
+        default: preview
+        options: [preview, publish]
+        required: true
+      preview_run_id:
+        description: ID of the successful Preview run when publishing
+        type: string
+
+permissions:
+  contents: read
+  pull-requests: read
+
+env:
+  GITLAB_ORIGIN: ${{ vars.GITLAB_ORIGIN }}
+  GITLAB_PROJECT_ID: ${{ vars.GITLAB_PROJECT_ID }}
+
+jobs:
+  preview:
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'preview'
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          cache-dependency-path: go.sum
+
+      - name: Install dependencies
+        run: npm ci
+        env:
+          HUSKY: '0'
+
+      - name: Check release scripts
+        run: node --test scripts/release-notes.test.mjs scripts/publish-gitlab-release.test.mjs
+
+      - name: Test Windows tunnel
+        run: go test ./internal/subscription ./cmd/tunnel
+
+      - name: Build and package Most for Windows x64
+        run: |
+          npm run build
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          node scripts/package-windows.cjs "dist/release-preview/Most-${version}-win-x64.zip"
+
+      - name: Generate the release preview
+        run: |
+          node scripts/release-preview.mjs
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Get-Content -Raw -Encoding utf8 dist/release-preview/release-notes.md |
+            Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLAB_READ_TOKEN: ${{ secrets.GITLAB_READ_TOKEN }}
+
+      - name: Save approved-release inputs
+        uses: actions/upload-artifact@v7
+        with:
+          name: most-release-preview
+          path: dist/release-preview/
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
+
+  publish:
+    if: github.ref == 'refs/heads/main' && inputs.mode == 'publish'
+    runs-on: ubuntu-latest
+    environment: gitlab-release
+    concurrency: most-gitlab-release
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check that the selected Preview run succeeded on main
+        id: preview
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_RUN_ID: ${{ inputs.preview_run_id }}
+        run: |
+          if [[ ! "$PREVIEW_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
+            echo 'Enter the numeric ID of a successful Preview run.' >&2
+            exit 1
+          fi
+          api="repos/$GITHUB_REPOSITORY/actions"
+          workflow_id=$(gh api "$api/workflows/release.yml" --jq .id)
+          sha=$(gh api "$api/runs/$PREVIEW_RUN_ID" |
+            jq -er --arg repo "$GITHUB_REPOSITORY" --argjson workflow "$workflow_id" '
+              select(.workflow_id == $workflow and
+                     .head_repository.full_name == $repo and
+                     .head_branch == "main" and
+                     .event == "workflow_dispatch" and .conclusion == "success")
+              | .head_sha | select(test("^[a-f0-9]{40}$"))')
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+
+      - uses: actions/download-artifact@v8
+        with:
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.preview_run_id }}
+          name: most-release-preview
+          path: dist/release-preview
+
+      - name: Publish the checked package and notes to GitLab
+        run: node scripts/publish-gitlab-release.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GITLAB_RELEASE_TOKEN: ${{ secrets.GITLAB_RELEASE_TOKEN }}
+          PREVIEW_SHA: ${{ steps.preview.outputs.sha }}

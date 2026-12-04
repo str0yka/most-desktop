@@ -27,10 +27,11 @@ Approve the Windows administrator prompt. Most needs it to set up the virtual ne
 2. Select a server.
 3. Select the power button to connect. The connection timer starts once Most verifies the tunnel.
 
-To switch servers while connected, select a different server. Most reconnects automatically. Closing Most also disconnects the VPN.
+Disconnect before switching servers. Closing Most also disconnects the VPN.
 
 ## Contributing
 
 Read the [contribution guide](CONTRIBUTING.md) for branch, commit, and pull request conventions.
+Follow the [release guide](docs/releasing.md) to preview and publish a Windows package in GitLab.
 
 Made by [stroykov](https://github.com/stroykov).
