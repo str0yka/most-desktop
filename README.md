@@ -32,6 +32,6 @@ Disconnect before switching servers. Closing Most also disconnects the VPN.
 ## Contributing
 
 Read the [contribution guide](CONTRIBUTING.md) for branch, commit, and pull request conventions.
-Follow the [release guide](docs/releasing.md) to preview and publish a Windows package in GitLab.
+Follow the [release guide](docs/releasing.md) to preview and publish a Windows package on GitHub Releases.
 
 Made by [stroykov](https://github.com/stroykov).

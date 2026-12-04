@@ -1,7 +1,7 @@
 import { readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { configuredGitLab, fileSha256 } from './release-gitlab.mjs';
+import { configuredGitHub, fileSha256 } from './release-github.mjs';
 import { git, releaseNotes, shaPattern, versionPattern } from './release-notes.mjs';
 
 const hashPattern = /^[a-f0-9]{64}$/u;
@@ -17,17 +17,17 @@ export function versionAtCommit(sha, cwd) {
   return version;
 }
 
-export async function makePreview({ dir, sha, gitLab, repository, githubToken }) {
+export async function makePreview({ dir, sha, github, repository, githubToken }) {
   const version = versionAtCommit(sha);
   const packagePath = join(dir, artifactName(version));
   const notesPath = join(dir, 'release-notes.md');
   const packageHash = await fileSha256(packagePath);
-  const notes = await releaseNotes({ sha, version, gitLab, repository, githubToken });
+  const notes = await releaseNotes({ sha, version, github, repository, githubToken });
   await writeFile(notesPath, notes);
   const manifest = {
     sha,
     version,
-    gitLabProject: gitLab.api,
+    repository,
     packageSha256: packageHash,
     notesSha256: await fileSha256(notesPath),
   };
@@ -35,12 +35,12 @@ export async function makePreview({ dir, sha, gitLab, repository, githubToken })
   return notes;
 }
 
-export async function loadPreview(dir, expectedSha, gitLabProject) {
+export async function loadPreview(dir, expectedSha, repository) {
   const manifest = JSON.parse(await readFile(join(dir, 'preview.json'), 'utf8'));
   if (manifest.sha !== expectedSha || !shaPattern.test(manifest.sha) ||
-      manifest.gitLabProject !== gitLabProject || !versionPattern.test(manifest.version) ||
+      manifest.repository !== repository || !versionPattern.test(manifest.version) ||
       !hashPattern.test(manifest.packageSha256) || !hashPattern.test(manifest.notesSha256)) {
-    throw new Error('Preview metadata does not match the successful run or the selected GitLab project.');
+    throw new Error('Preview metadata does not match the successful run or the GitHub repository.');
   }
   const packagePath = join(dir, artifactName(manifest.version));
   const notesPath = join(dir, 'release-notes.md');
@@ -55,11 +55,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   try {
     const dir = resolve(process.argv[2] ?? 'dist/release-preview');
     const sha = process.env.GITHUB_SHA ?? git(['rev-parse', 'HEAD']).trim();
+    const github = configuredGitHub();
     const notes = await makePreview({
       dir,
       sha,
-      gitLab: configuredGitLab(),
-      repository: process.env.GITHUB_REPOSITORY,
+      github,
+      repository: github.repository,
       githubToken: process.env.GITHUB_TOKEN,
     });
     process.stdout.write(notes);

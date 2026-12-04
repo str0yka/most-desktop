@@ -16,7 +16,11 @@ const root = 'a'.repeat(40);
 const policy = 'b'.repeat(40);
 const later = 'c'.repeat(40);
 const newest = 'd'.repeat(40);
-const release = (tag_name, id) => ({ tag_name, commit: { id } });
+const release = (tag_name, fields = {}) => ({ tag_name, draft: false, prerelease: false, ...fields });
+const github = (releases, tagCommit = async () => assert.fail('Unexpected tag lookup')) => ({
+  releases: async () => releases,
+  tagCommit,
+});
 const pull = (number, body) => ({ number, body, url: `https://github.com/example/most/pull/${number}` });
 
 test('first release includes a root feature and ignores chore and docs', async (t) => {
@@ -34,7 +38,7 @@ test('first release includes a root feature and ignores chore and docs', async (
     git(['-c', 'core.hooksPath=.', 'commit', '--allow-empty', '-qm', subject], cwd);
   }
   const history = firstParentHistory(git(['rev-parse', 'HEAD'], cwd).trim(), cwd);
-  const previous = precedingRelease([], '0.1.0');
+  const previous = await precedingRelease(github([]), '0.1.0');
   const firstNotes = await collectReleaseNotes({ history, previous, pullForCommit: async () => null });
   assert.deepEqual(firstNotes.feat.map(({ text }) => text), ['first feature']);
   assert.deepEqual(firstNotes.fix.map(({ text }) => text), ['correct connection']);
@@ -42,7 +46,11 @@ test('first release includes a root feature and ignores chore and docs', async (
 
   const [first, second] = history;
   git(['tag', 'v0.1.0', second.sha], cwd);
-  const preceding = precedingRelease([release('v0.1.0', second.sha)], '0.2.0');
+  const preceding = await precedingRelease(github(
+    [release('v0.1.0', { target_commitish: first.sha })],
+    async (tag) => git(['rev-parse', `refs/tags/${tag}^{commit}`], cwd).trim(),
+  ), '0.2.0');
+  assert.deepEqual(preceding, { tag: 'v0.1.0', sha: second.sha });
   const nextNotes = await collectReleaseNotes({ history, previous: preceding, pullForCommit: async () => null });
   assert.deepEqual(nextNotes.feat, []);
   assert.deepEqual(nextNotes.fix.map(({ text }) => text), ['correct connection']);
@@ -103,14 +111,28 @@ test('a previous release outside first-parent history fails rather than falling 
   }), /outside the first-parent history/);
 });
 
-test('previous releases are chosen by version and a retry ignores its own release', () => {
-  assert.deepEqual(precedingRelease([
-    release('v0.9.9', root),
-    release('v0.10.0', policy),
-    release('v0.10.1', later),
-    release('v9.0.0-rc.1', newest),
-  ], '0.10.1'), { tag: 'v0.10.0', sha: policy });
-  assert.throws(() => precedingRelease([release('v0.2.0', later)], '0.1.0'), /newer/);
+test('previous releases are chosen by version and exclude drafts, prereleases and the current release', async () => {
+  const requestedTags = [];
+  const client = github([
+    release('v0.9.9'),
+    release('v0.10.0', { target_commitish: 'main' }),
+    release('v0.10.1'),
+    release('v9.0.0-rc.1'),
+    release('v9.0.0', { draft: true }),
+    release('v9.1.0', { prerelease: true }),
+    release('v0.10.0', { draft: true }),
+  ], async (tag) => {
+    requestedTags.push(tag);
+    return policy;
+  });
+  assert.deepEqual(await precedingRelease(client, '0.10.1'), { tag: 'v0.10.0', sha: policy });
+  assert.deepEqual(requestedTags, ['v0.10.0']);
+  await assert.rejects(precedingRelease(github([release('v0.2.0')]), '0.1.0'), /newer/);
+});
+
+test('a missing tag on a published release fails instead of using the target branch', async () => {
+  const client = github([release('v0.1.0', { target_commitish: root })], async () => null);
+  await assert.rejects(precedingRelease(client, '0.2.0'), /did not identify its commit/);
 });
 
 test('GitHub API errors fail, and a squash merge is matched by its commit SHA', async () => {
