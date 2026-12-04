@@ -3,7 +3,7 @@ name: Commit policy
 on:
   push:
   pull_request:
-    branches: [main]
+    branches: [main, 'issue/*']
     types: [opened, synchronize, reopened, edited]
 
 permissions:

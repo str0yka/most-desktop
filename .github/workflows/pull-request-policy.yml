@@ -2,7 +2,7 @@ name: Pull requests
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, 'issue/*']
     types: [opened, synchronize, reopened, edited]
 
 permissions:
@@ -38,12 +38,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
         run: |
           current_event="$RUNNER_TEMP/current-pull-request.json"
           gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
-            jq --exit-status --arg head "$PR_HEAD" '
-              if .state == "open" and .base.ref == "main" and .head.sha == $head
+            jq --exit-status --arg base "$PR_BASE" --arg head "$PR_HEAD" '
+              if .state == "open" and .base.ref == $base and .head.sha == $head
               then {pull_request: .}
               else error("Pull request closed or changed its base or head")
               end
