@@ -30,7 +30,3 @@ jobs:
 
       - name: Check commit history
         run: npm run lint:commits
-
-      - name: Check pull request
-        if: github.event_name == 'pull_request'
-        run: npm run check:pr

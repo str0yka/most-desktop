@@ -44,7 +44,7 @@ try {
   if (errors.length > 0) {
     process.exitCode = 1;
   } else {
-    console.log('pull request title, branch, and issue reference are valid');
+    console.log('pull request title, branch, issue reference, and release notes are valid');
   }
 } catch (error) {
   console.error(`vpn-client: ${error instanceof Error ? error.message : String(error)}`);
