@@ -1,7 +1,6 @@
 'use strict';
 
 const vpnClient = window.vpn;
-const accentButtons = Array.from(document.querySelectorAll('.window-accent'));
 const app = document.querySelector('#app');
 const connection = document.querySelector('#connection');
 const statusAnnouncement = document.querySelector('#connection-status');
@@ -9,20 +8,22 @@ const connectionButton = document.querySelector('#connection-button');
 const connectionError = document.querySelector('#connection-error');
 const elapsed = document.querySelector('#elapsed');
 const subscriptionTrigger = document.querySelector('#subscription-trigger');
-const subscriptionLabel = document.querySelector('#subscription-label');
+const checkAllLatencyButton = document.querySelector('#check-all-latency');
 const inlineImport = document.querySelector('#inline-import');
 const importTitle = document.querySelector('#import-title');
 const subscriptionForm = document.querySelector('#import-form');
 const subscriptionUrl = document.querySelector('#subscription');
 const importButton = document.querySelector('#import-button');
 const importError = document.querySelector('#subscription-error');
-const serverPanel = document.querySelector('#server-panel');
-const serverDetail = document.querySelector('#server-detail');
-const latencyButton = document.querySelector('#check-latency');
+const subscriptionEmpty = document.querySelector('#subscription-empty');
+const subscriptionList = document.querySelector('#subscription-list');
+const copyFeedback = document.querySelector('[data-copy-status]');
 const latencyAnnouncement = document.querySelector('#latency-announcement');
-const serverChoices = document.querySelector('#server-choices');
-const serverList = document.querySelector('#server-list');
 const serverError = document.querySelector('#server-error');
+const cardTemplate = document.querySelector('#subscription-card');
+const deleteDialog = document.querySelector('#delete-confirmation');
+const deleteDescription = document.querySelector('#delete-description');
+const confirmDelete = document.querySelector('#confirm-delete');
 const rowTemplate = document.querySelector('#server-row');
 
 const views = {
@@ -46,43 +47,19 @@ const latencyDescriptions = {
 };
 
 const errors = { connection: '', import: '', select: '', latency: '' };
+const cards = new Map();
 const serverRows = new Map();
 let state = null;
 let revision = -1;
 let workerUnavailable = false;
-let pending = null;
-let latencyRequestPending = false;
-let wasCheckingLatency = false;
-let checkedLatencies = 0;
-let importOpen = false;
-let renderedServers = '';
-
-function setAccent(accent) {
-  document.body.dataset.accent = accent;
-  for (const button of accentButtons) {
-    button.setAttribute('aria-pressed', String(button.dataset.accent === accent));
-  }
-}
-
-function initializeAccent() {
-  const storageKey = 'most.accent';
-  try {
-    const savedAccent = localStorage.getItem(storageKey);
-    if (accentButtons.some((button) => button.dataset.accent === savedAccent)) {
-      setAccent(savedAccent);
-    }
-  } catch {}
-
-  for (const button of accentButtons) {
-    button.addEventListener('click', () => {
-      const accent = button.dataset.accent;
-      setAccent(accent);
-      try {
-        localStorage.setItem(storageKey, accent);
-      } catch {}
-    });
-  }
-}
+let connectionTask = null;
+let subscriptionTask = null;
+let latencyRequestButton = null;
+let latencyRunServerIDs = null;
+let importTarget = null;
+let deleteTarget = null;
+let copyFeedbackTimer;
+let nextElementId = 0;
 
 function show(element, message) {
   if (element.textContent !== message) element.textContent = message;
@@ -112,10 +89,6 @@ function isLatencyComplete(result) {
   return result?.status === 'success' || result?.status === 'unavailable';
 }
 
-function showLatencyProgress(serverCount) {
-  show(serverDetail, `${checkedLatencies} / ${serverCount} checked`);
-}
-
 function renderLatency(row, result, running) {
   const status = result?.status ?? (running ? 'queued' : 'idle');
   let kind = status;
@@ -140,51 +113,182 @@ function renderLatency(row, result, running) {
   if (detail.textContent !== description) detail.textContent = description;
 }
 
-function renderServers(servers, selectedId, latency) {
-  const signature = JSON.stringify(servers);
-  if (signature !== renderedServers) {
-    renderedServers = signature;
-    serverRows.clear();
-    const rows = document.createDocumentFragment();
+function makeServerRow(server, index) {
+  const row = rowTemplate.content.firstElementChild.cloneNode(true);
+  const radio = row.querySelector('input');
+  const detail = row.querySelector('.latency-description');
+  detail.id = `server-latency-${++nextElementId}`;
+  radio.setAttribute('aria-describedby', detail.id);
+  radio.value = server.id;
+  const location = serverLocation(server.name?.trim() || '');
+  const name = row.querySelector('.next-country');
+  name.textContent = location.name || 'Server ' + (index + 1);
+  name.title = name.textContent;
 
-    for (const [index, server] of servers.entries()) {
-      const row = rowTemplate.content.cloneNode(true);
-      const radio = row.querySelector('input');
-      const detail = row.querySelector('.latency-description');
-      detail.id = `server-latency-${index}`;
-      radio.setAttribute('aria-describedby', detail.id);
-      radio.value = server.id;
-      serverRows.set(server.id, radio);
-      const location = serverLocation(server.name?.trim() || '');
-      const name = row.querySelector('.next-country');
-      name.textContent = location.name || 'Server ' + (index + 1);
-      name.title = name.textContent;
-
-      if (location.country) {
-        const placeholder = row.querySelector('.server-icon');
-        const flag = new Image();
-        const countryName = regionNames.of(location.country);
-        flag.className = 'server-flag';
-        flag.alt = countryName === location.name ? '' : countryName || '';
-        flag.addEventListener('load', () => placeholder.replaceWith(flag), { once: true });
-        flag.src = 'flags/' + location.country.toLowerCase() + '.svg';
-      }
-
-      const protocol = row.querySelector('.next-city');
-      show(protocol, serverProtocol(server));
-      protocol.title = protocol.textContent;
-      rows.append(row);
-    }
-
-    serverList.replaceChildren(rows);
+  if (location.country) {
+    const placeholder = row.querySelector('.server-icon');
+    const flag = new Image();
+    const countryName = regionNames.of(location.country);
+    flag.className = 'server-flag';
+    flag.alt = countryName === location.name ? '' : countryName || '';
+    flag.addEventListener('load', () => placeholder.replaceWith(flag), { once: true });
+    flag.src = 'flags/' + location.country.toLowerCase() + '.svg';
   }
 
-  checkedLatencies = 0;
-  for (const [id, radio] of serverRows) {
-    radio.checked = id === selectedId;
-    const result = latency?.results?.[id];
-    renderLatency(radio.parentElement, result, latency?.running);
-    if (isLatencyComplete(result)) checkedLatencies++;
+  const protocol = row.querySelector('.next-city');
+  show(protocol, serverProtocol(server));
+  protocol.title = protocol.textContent;
+  return { row, radio };
+}
+
+function makeCard(subscriptionID) {
+  const root = cardTemplate.content.firstElementChild.cloneNode(true);
+  const name = root.querySelector('.subscription-name');
+  const ping = root.querySelector('.check-latency');
+  const refresh = root.querySelector('.refresh-subscription');
+  const more = root.querySelector('.subscription-more');
+  const menu = root.querySelector('.subscription-menu');
+  const copy = root.querySelector('.copy-subscription');
+  const remove = root.querySelector('.remove-subscription');
+  const menuItems = [copy, remove];
+  name.id = `subscription-name-${++nextElementId}`;
+  root.setAttribute('aria-labelledby', name.id);
+  menu.id = `subscription-menu-${nextElementId}`;
+  more.setAttribute('popovertarget', menu.id);
+  more.addEventListener('keydown', (event) => {
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    event.preventDefault();
+    if (!menu.matches(':popover-open')) menu.showPopover({ source: more });
+    (event.key === 'ArrowDown' ? copy : remove).focus();
+  });
+  menu.addEventListener('keydown', (event) => {
+    if (event.key === 'Tab') {
+      menu.hidePopover();
+      return;
+    }
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    event.preventDefault();
+    const current = menuItems.indexOf(document.activeElement);
+    const next = event.key === 'Home' ? 0 : event.key === 'End' ? menuItems.length - 1
+      : (current + (event.key === 'ArrowDown' ? 1 : -1) + menuItems.length) % menuItems.length;
+    menuItems[next].focus();
+  });
+  copy.addEventListener('click', () => {
+    if (copy.getAttribute('aria-disabled') === 'true') return;
+    menu.hidePopover();
+    more.focus({ preventScroll: true });
+    void copySubscriptionURL(subscriptionID);
+  });
+  remove.addEventListener('click', () => {
+    menu.hidePopover();
+    confirmRemoval(subscriptionID);
+  });
+  ping.addEventListener('click', () => void checkLatency(subscriptionID));
+  refresh.addEventListener('click', () => void refreshSubscription(subscriptionID));
+
+  return {
+    id: subscriptionID,
+    root, name, ping, refresh, more, menu, copy, remove,
+    description: root.querySelector('.subscription-description'),
+    error: root.querySelector('.subscription-error'),
+    serverList: root.querySelector('.next-server-list'),
+    serverIDs: [],
+    signature: '',
+    message: '',
+  };
+}
+
+function renderServers(card, servers, canSelect, checking) {
+  const signature = JSON.stringify(servers);
+  let restoreFocus;
+  if (signature !== card.signature) {
+    card.signature = signature;
+    const previouslyFocused = card.serverList.contains(document.activeElement) ? document.activeElement.value : null;
+    for (const id of card.serverIDs) serverRows.delete(id);
+
+    const list = document.createDocumentFragment();
+    card.serverIDs = servers.map((server, index) => {
+      const { row, radio } = makeServerRow(server, index);
+      serverRows.set(server.id, { radio, card });
+      list.append(row);
+      return server.id;
+    });
+    card.serverList.replaceChildren(list);
+    if (previouslyFocused) restoreFocus = serverRows.get(previouslyFocused)?.radio ?? card.name;
+  }
+
+  for (const id of card.serverIDs) {
+    const { radio } = serverRows.get(id);
+    radio.disabled = !canSelect;
+    radio.checked = id === state.selectedId;
+    const result = state.latency?.results?.[id];
+    renderLatency(radio.parentElement, result, checking);
+  }
+  restoreFocus?.focus({ preventScroll: true });
+}
+
+function isCheckingLatency(subscriptionID) {
+  const latency = state?.latency;
+  return latency?.running && (!latency.subscriptionId || latency.subscriptionId === subscriptionID);
+}
+
+function renderPingButton(button, disabled, subscriptionID) {
+  const latency = state?.latency;
+  const busy = latency?.running
+    ? (latency.subscriptionId || undefined) === subscriptionID
+    : latencyRequestButton === button;
+  button.disabled = disabled;
+  button.setAttribute('aria-busy', String(busy));
+}
+
+function announceLatency() {
+  const latency = state?.latency;
+  if (latency?.running) {
+    if (!latencyRunServerIDs) {
+      latencyAnnouncement.textContent = latency.subscriptionId ? 'Checking server ping.' : 'Checking ping for all servers.';
+    }
+    latencyRunServerIDs = latency.subscriptionId
+      ? cards.get(latency.subscriptionId)?.serverIDs ?? []
+      : [...serverRows.keys()];
+  } else if (latencyRunServerIDs) {
+    const finished = latencyRunServerIDs.length
+      && latencyRunServerIDs.every((id) => isLatencyComplete(latency?.results?.[id]));
+    latencyAnnouncement.textContent = finished ? 'Server ping check complete.' : 'Server ping check stopped.';
+    latencyRunServerIDs = null;
+  }
+}
+
+function renderCards(subscriptions, canManage, canSelect, pingDisabled) {
+  const ids = new Set(subscriptions.map(({ id }) => id));
+  for (const [id, card] of cards) {
+    if (ids.has(id)) continue;
+    if (card.root.contains(document.activeElement)) subscriptionTrigger.focus({ preventScroll: true });
+    for (const serverID of card.serverIDs) serverRows.delete(serverID);
+    card.root.remove();
+    cards.delete(id);
+  }
+
+  let nextCard = subscriptionList.firstElementChild;
+  for (const subscription of subscriptions) {
+    const card = cards.get(subscription.id) ?? makeCard(subscription.id);
+    cards.set(subscription.id, card);
+    if (card.root !== nextCard) subscriptionList.insertBefore(card.root, nextCard);
+    nextCard = card.root.nextElementSibling;
+    if (card.name.textContent !== subscription.name) card.name.textContent = subscription.name;
+    card.name.title = subscription.name;
+    show(card.description, subscription.description || '');
+    show(card.error, card.message);
+
+    const task = subscriptionTask?.id === card.id ? subscriptionTask.kind : null;
+    renderPingButton(card.ping, pingDisabled || !subscription.servers.length, card.id);
+    card.refresh.disabled = !canManage || Boolean(subscriptionTask);
+    card.refresh.setAttribute('aria-busy', String(task === 'refresh'));
+    card.more.disabled = !canManage || Boolean(subscriptionTask);
+    card.copy.setAttribute('aria-disabled', String(Boolean(subscription.needsURL)));
+    card.copy.title = subscription.needsURL ? 'Refresh with the original subscription link to enable copying.' : '';
+    card.remove.disabled = card.more.disabled;
+    if (card.more.disabled && card.menu.matches(':popover-open')) card.menu.hidePopover();
+    renderServers(card, subscription.servers, canSelect, isCheckingLatency(card.id));
   }
 }
 
@@ -204,23 +308,42 @@ function updateTimer() {
 }
 
 function closeImport() {
-  importOpen = false;
+  importTarget = null;
   subscriptionForm.reset();
   errors.import = '';
+}
+
+function renderImport(canManage) {
+  const open = importTarget !== null;
+  const loading = open && subscriptionTask?.kind === (importTarget ? 'refresh' : 'import') &&
+    subscriptionTask.id === importTarget;
+  const action = importTarget ? 'Refresh subscription' : 'Add subscription';
+  const triggerLabel = open ? 'Close subscription form' : 'Add subscription';
+  subscriptionTrigger.setAttribute('aria-label', triggerLabel);
+  subscriptionTrigger.setAttribute('aria-expanded', String(open));
+  subscriptionTrigger.title = triggerLabel;
+  subscriptionTrigger.disabled = !canManage || Boolean(subscriptionTask);
+
+  inlineImport.dataset.open = String(open);
+  inlineImport.inert = !open;
+  importTitle.textContent = action;
+  subscriptionUrl.disabled = !open;
+  subscriptionUrl.readOnly = Boolean(subscriptionTask);
+  subscriptionUrl.setAttribute('aria-invalid', String(Boolean(errors.import)));
+  subscriptionForm.setAttribute('aria-busy', String(loading));
+  importButton.disabled = !canManage || !open || Boolean(subscriptionTask) || !subscriptionUrl.value.trim();
+  importButton.textContent = loading ? (importTarget ? 'Refreshing subscription…' : 'Loading subscription…') : action;
+  show(importError, errors.import);
 }
 
 function render() {
   const status = state?.status ?? (errors.connection ? 'unavailable' : 'loading');
   const switching = status === 'stoppingForSwitch' || status === 'connectingForSwitch';
   const view = views[switching ? 'disconnecting' : status];
-  const servers = state?.servers ?? [];
-  const hasServers = servers.length > 0;
-  const hasSelection = servers.some(({ id }) => id === state?.selectedId);
+  const subscriptions = state?.subscriptions ?? [];
   const canEdit = status === 'disconnected' || status === 'error';
-  const canImport = canEdit && !pending;
-  const canSelect = status === 'connected' ? !pending : canEdit && (!pending || pending === 'select');
-  const latency = state?.latency;
-  const checkingLatency = Boolean(latency?.running);
+  const canManage = !workerUnavailable && (status === 'connected' || canEdit);
+  const canSelect = canManage && (!connectionTask || connectionTask === 'select');
 
   if (app.dataset.status !== view.appearance) app.dataset.status = view.appearance;
   app.dataset.connectionStatus = status;
@@ -229,55 +352,41 @@ function render() {
   if (switching) connectionButton.removeAttribute('title');
   else connectionButton.title = view.action;
 
-  const powerDisabled = Boolean(pending) ||
-    !(status === 'connected' || status === 'connecting' || (canEdit && hasSelection));
+  const powerDisabled = workerUnavailable || Boolean(connectionTask) ||
+    !(status === 'connected' || status === 'connecting' || (canEdit && state?.selectedId));
   if (powerDisabled && document.activeElement === connectionButton) connection.focus({ preventScroll: true });
   connectionButton.disabled = powerDisabled;
   if (!powerDisabled && document.activeElement === connection) connectionButton.focus({ preventScroll: true });
   show(connectionError, errors.connection || state?.error || '');
   updateTimer();
 
-  if (importOpen && !canEdit) closeImport();
-  const subscriptionAction = hasServers ? 'Replace subscription' : 'Add subscription';
-  const triggerLabel = importOpen ? 'Close subscription form' : subscriptionAction;
-  subscriptionLabel.textContent = importOpen ? 'Close form' : subscriptionAction;
-  subscriptionLabel.hidden = hasServers;
-  subscriptionTrigger.setAttribute('aria-label', triggerLabel);
-  subscriptionTrigger.setAttribute('aria-expanded', String(importOpen));
-  subscriptionTrigger.title = triggerLabel;
-  subscriptionTrigger.disabled = !canImport;
-  inlineImport.dataset.open = String(importOpen);
-  inlineImport.inert = !importOpen;
-  importTitle.textContent = subscriptionAction;
-  subscriptionUrl.disabled = !canEdit;
-  subscriptionUrl.readOnly = Boolean(pending);
-  subscriptionUrl.setAttribute('aria-invalid', String(Boolean(errors.import)));
-  subscriptionForm.setAttribute('aria-busy', String(pending === 'import'));
-  importButton.disabled = !canImport || !subscriptionUrl.value.trim();
-  importButton.textContent = pending === 'import' ? 'Loading subscription…' : subscriptionAction;
-  show(importError, errors.import);
-
-  const detail = status === 'loading' ? 'Loading servers…'
-    : status === 'unavailable' ? 'Server list unavailable.'
-      : !hasServers ? 'No servers yet' : '';
-  serverPanel.hidden = !hasServers;
-  serverChoices.disabled = !canSelect;
-  renderServers(servers, state?.selectedId, latency);
-
-  latencyButton.disabled = !hasServers || workerUnavailable || latencyRequestPending || checkingLatency || pending === 'import';
-  if (checkingLatency) showLatencyProgress(servers.length);
-  else show(serverDetail, detail);
-  if (checkingLatency !== wasCheckingLatency) {
-    wasCheckingLatency = checkingLatency;
-    latencyAnnouncement.textContent = checkingLatency ? 'Checking server latency.'
-      : latency ? 'Server latency check complete.' : '';
-  }
+  renderImport(canManage);
+  const detail = workerUnavailable || status === 'unavailable' ? 'Subscriptions unavailable.'
+    : status === 'loading' ? 'Loading subscriptions…'
+      : !subscriptions.length ? 'No subscriptions yet.' : '';
+  show(subscriptionEmpty, detail);
   show(serverError, errors.select || errors.latency);
+  const pingDisabled = workerUnavailable || latencyRequestButton !== null || Boolean(state?.latency?.running);
+  renderPingButton(checkAllLatencyButton, pingDisabled || !subscriptions.some((subscription) => subscription.servers.length));
+  renderCards(subscriptions, canManage, canSelect, pingDisabled);
+  announceLatency();
 }
 
 function errorMessage(error, fallback) {
   const message = error?.message?.replace(/^Error invoking remote method '[^']+': (?:Error: )?/, '');
   return message || fallback;
+}
+
+async function copySubscriptionURL(id) {
+  let message = 'Subscription URL copied.';
+  try {
+    await vpnClient.copySubscriptionURL(id);
+  } catch (error) {
+    message = errorMessage(error, 'Could not copy the subscription URL.');
+  }
+  window.clearTimeout(copyFeedbackTimer);
+  copyFeedback.textContent = message;
+  copyFeedbackTimer = window.setTimeout(() => { copyFeedback.textContent = ''; }, 2500);
 }
 
 function applySnapshot(snapshot) {
@@ -294,21 +403,31 @@ function applySnapshot(snapshot) {
 function applyLatencyUpdate(update) {
   if (update.revision <= revision || !state?.latency?.running) return;
   const { serverId, result } = update.latencyUpdate;
-  const radio = serverRows.get(serverId);
-  if (!radio) return;
+  const row = serverRows.get(serverId);
+  if (!row || !isCheckingLatency(row.card.id)) return;
 
   revision = update.revision;
-  const { results } = state.latency;
-  const wasComplete = isLatencyComplete(results[serverId]);
-  results[serverId] = result;
-  checkedLatencies += Number(isLatencyComplete(result)) - Number(wasComplete);
-  renderLatency(radio.parentElement, result, true);
-  showLatencyProgress(state.servers.length);
+  state.latency.results[serverId] = result;
+  renderLatency(row.radio.parentElement, result, true);
 }
 
-async function run(kind, action, fallback, onSuccess) {
-  pending = kind;
+async function runConnection(kind, action, fallback) {
+  connectionTask = kind;
   errors[kind] = '';
+  render();
+
+  try {
+    applySnapshot(await action());
+  } catch (error) {
+    errors[kind] = errorMessage(error, fallback);
+  } finally {
+    connectionTask = null;
+    render();
+  }
+}
+
+async function runSubscription(id, kind, action, reportError, onSuccess) {
+  subscriptionTask = { id, kind };
   render();
 
   try {
@@ -316,10 +435,10 @@ async function run(kind, action, fallback, onSuccess) {
     onSuccess?.();
     return true;
   } catch (error) {
-    errors[kind] = errorMessage(error, fallback);
+    reportError(error);
     return false;
   } finally {
-    pending = null;
+    subscriptionTask = null;
     render();
   }
 }
@@ -333,42 +452,117 @@ function subscriptionLinkError(address) {
   return 'Enter a provider URL that starts with https:// and has no username or password.';
 }
 
-function toggleImport() {
-  if (subscriptionTrigger.disabled) return;
-  if (importOpen) closeImport();
-  else importOpen = true;
+function openImport(id) {
+  closeImport();
+  importTarget = id;
   render();
-  (importOpen ? subscriptionUrl : subscriptionTrigger).focus();
+  subscriptionUrl.focus();
 }
 
-async function checkLatency() {
-  if (latencyButton.disabled) return;
+function dismissImport() {
+  const trigger = cards.get(importTarget)?.refresh ?? subscriptionTrigger;
+  closeImport();
+  render();
+  trigger.focus();
+}
 
-  latencyRequestPending = true;
+function findSubscription(id) {
+  return state?.subscriptions?.find((subscription) => subscription.id === id);
+}
+
+function isActiveSubscription(id) {
+  return state?.status === 'connected' &&
+    findSubscription(id)?.servers.some(({ id: serverID }) => serverID === state.selectedId);
+}
+
+async function checkLatency(id) {
+  const card = cards.get(id);
+  const button = id === undefined ? checkAllLatencyButton : card?.ping;
+  if (!button || button.disabled) return;
+
+  latencyRequestButton = button;
   errors.latency = '';
+  if (card) card.message = '';
   render();
   try {
-    applySnapshot(await vpnClient.checkLatency());
+    const snapshot = card ? await vpnClient.checkLatency(id) : await vpnClient.checkAllLatency();
+    applySnapshot(snapshot);
   } catch (error) {
-    errors.latency = errorMessage(error, 'Could not check server latency.');
+    const message = errorMessage(error, 'Could not check server ping.');
+    if (card) card.message = message;
+    else errors.latency = message;
   } finally {
-    latencyRequestPending = false;
+    latencyRequestButton = null;
     render();
   }
 }
 
-latencyButton.addEventListener('click', checkLatency);
-subscriptionTrigger.addEventListener('click', toggleImport);
+async function refreshSubscription(id) {
+  const card = cards.get(id);
+  if (!card || card.refresh.disabled) return;
+  card.message = '';
+  if (findSubscription(id)?.needsURL) {
+    openImport(id);
+    return;
+  }
+  await runSubscription(id, 'refresh', () => vpnClient.refreshSubscription(id), (error) => {
+    card.message = errorMessage(error, 'Could not refresh the subscription.');
+  });
+  if (document.activeElement === document.body) card.refresh.focus({ preventScroll: true });
+}
+
+function confirmRemoval(id) {
+  const card = cards.get(id);
+  if (!card || card.remove.disabled) return;
+  const active = Boolean(isActiveSubscription(id));
+  deleteTarget = { id, active };
+  deleteDescription.textContent = active
+    ? `Deleting “${card.name.textContent}” will disconnect the VPN.`
+    : `Delete “${card.name.textContent}” and its servers?`;
+  confirmDelete.textContent = active ? 'Disconnect VPN and delete' : 'Delete subscription';
+  deleteDialog.returnValue = '';
+  deleteDialog.showModal();
+}
+
+deleteDialog.addEventListener('close', async () => {
+  const target = deleteTarget;
+  deleteTarget = null;
+  const card = cards.get(target?.id);
+  if (!card) return;
+  if (deleteDialog.returnValue !== 'delete') {
+    card.more.focus({ preventScroll: true });
+    return;
+  }
+  if (card.more.disabled) return;
+  card.message = '';
+  const deleted = await runSubscription(card.id, 'remove',
+    () => vpnClient.removeSubscription(card.id, target.active), (error) => {
+      card.message = errorMessage(error, 'Could not delete the subscription.');
+    });
+  if (deleted && importTarget === card.id) {
+    closeImport();
+    render();
+  }
+  if (document.activeElement === document.body || document.activeElement === card.more) {
+    (deleted ? subscriptionTrigger : card.more).focus({ preventScroll: true });
+  }
+});
+
+checkAllLatencyButton.addEventListener('click', () => void checkLatency());
+subscriptionTrigger.addEventListener('click', () => {
+  if (importTarget === null) openImport('');
+  else dismissImport();
+});
 inlineImport.addEventListener('transitionend', (event) => {
-  if (event.target === inlineImport && importOpen && document.activeElement === subscriptionUrl) {
+  if (event.target === inlineImport && importTarget !== null && document.activeElement === subscriptionUrl) {
     subscriptionUrl.scrollIntoView({ block: 'nearest' });
   }
 });
 document.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape' && importOpen && !subscriptionTrigger.disabled) {
-    event.preventDefault();
-    toggleImport();
-  }
+  if (event.defaultPrevented || event.key !== 'Escape' || importTarget === null || subscriptionTrigger.disabled ||
+      deleteDialog.open || document.querySelector('.subscription-menu:popover-open')) return;
+  event.preventDefault();
+  dismissImport();
 });
 
 subscriptionUrl.addEventListener('input', () => {
@@ -378,9 +572,8 @@ subscriptionUrl.addEventListener('input', () => {
 
 subscriptionForm.addEventListener('submit', async (event) => {
   event.preventDefault();
+  if (importTarget === null || importButton.disabled) return;
   const url = subscriptionUrl.value.trim();
-  if (!importOpen || importButton.disabled) return;
-
   const validationError = subscriptionLinkError(url);
   if (validationError) {
     errors.import = validationError;
@@ -389,35 +582,42 @@ subscriptionForm.addEventListener('submit', async (event) => {
     return;
   }
 
-  const saved = await run('import', () => vpnClient.importSubscription(url), 'Could not load the subscription.', () => {
-    closeImport();
-    errors.select = '';
-    errors.latency = '';
-  });
-  const target = saved ? (connectionButton.disabled ? subscriptionTrigger : connectionButton) : subscriptionUrl;
-  target.focus();
+  errors.import = '';
+  const id = importTarget;
+  const existing = new Set(cards.keys());
+  const saved = await runSubscription(id, id ? 'refresh' : 'import',
+    () => id ? vpnClient.refreshSubscription(id, url) : vpnClient.importSubscription(url),
+    (error) => {
+      errors.import = errorMessage(error, id ? 'Could not refresh the subscription.' : 'Could not load the subscription.');
+    }, closeImport);
+  if (document.activeElement !== document.body && !subscriptionForm.contains(document.activeElement)) return;
+  if (saved) {
+    const card = cards.get(id) ?? [...cards.values()].find((item) => !existing.has(item.id));
+    (card?.name ?? subscriptionTrigger).focus();
+  } else {
+    subscriptionUrl.focus();
+  }
 });
 
-serverList.addEventListener('change', (event) => {
+subscriptionList.addEventListener('change', (event) => {
   const radio = event.target;
-  if (pending || serverChoices.disabled) {
+  if (connectionTask || radio.disabled) {
     render();
     return;
   }
   if (radio.value === state.selectedId) return;
 
   const selectServer = state.status === 'connected' ? vpnClient.switchServer : vpnClient.selectServer;
-  void run('select', () => selectServer(radio.value), 'Could not select the server.');
+  void runConnection('select', () => selectServer(radio.value), 'Could not select the server.');
 });
 
 connectionButton.addEventListener('click', () => {
   if (connectionButton.disabled) return;
-  if (importOpen) closeImport();
 
   if (state.status === 'connected' || state.status === 'connecting') {
-    void run('connection', () => vpnClient.disconnect(), 'Could not disconnect the VPN.');
+    void runConnection('connection', () => vpnClient.disconnect(), 'Could not disconnect the VPN.');
   } else {
-    void run('connection', () => vpnClient.connect(), 'Could not connect the VPN.');
+    void runConnection('connection', () => vpnClient.connect(), 'Could not connect the VPN.');
   }
 });
 
@@ -434,7 +634,7 @@ async function initialize() {
       return;
     }
     if (!applySnapshot(snapshot)) return;
-    if (!snapshot.reply && !pending) errors.connection = '';
+    if (!snapshot.reply && !connectionTask) errors.connection = '';
     render();
   });
   const timer = window.setInterval(updateTimer, 1000);
@@ -451,5 +651,4 @@ async function initialize() {
   render();
 }
 
-initializeAccent();
 void initialize();

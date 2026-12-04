@@ -43,8 +43,10 @@ func TestSwitchServerWhileConnected(t *testing.T) {
 			}
 			target := other[0]
 			path := filepath.Join(t.TempDir(), "profiles.bin")
-			servers := []subscription.Server{first, target}
-			if err := saveProfiles(path, servers, first.ID); err != nil {
+			item := profile{ID: "one", Servers: []subscription.Server{first, target}}
+			profiles := []profile{item}
+			firstID, targetID := item.rowID(first.ID), item.rowID(target.ID)
+			if err := saveProfiles(path, profiles, firstID); err != nil {
 				t.Fatal(err)
 			}
 
@@ -69,22 +71,22 @@ func TestSwitchServerWhileConnected(t *testing.T) {
 					return &engineProcess{input: newInput, done: done}, nil
 				},
 			}
-			app.replaceProfiles(servers, first.ID)
+			app.replaceProfiles(profiles, firstID)
 			ctx := t.Context()
 			selectServer := func(id string) error {
-				return app.handle(ctx, request{Method: "switchServer", Value: id})
+				return app.handle(request{Method: "switchServer", Value: id})
 			}
 			checkPhase := func(want status) {
 				t.Helper()
-				if app.state.Status != want || app.state.SelectedID != target.ID ||
+				if app.state.Status != want || app.state.SelectedID != targetID ||
 					!app.state.ConnectedAt.IsZero() || app.state.Error != "" {
 					t.Fatalf("switch phase state = %+v, want %s with target selected", app.state, want)
 				}
-				if err := selectServer(first.ID); err == nil {
+				if err := selectServer(firstID); err == nil {
 					t.Fatal("accepted a second selection during a switch")
 				}
 				for _, method := range []string{"connect", "disconnect"} {
-					if err := app.handle(ctx, request{Method: method}); err != nil {
+					if err := app.handle(request{Method: method}); err != nil {
 						t.Fatal(err)
 					}
 				}
@@ -98,21 +100,21 @@ func TestSwitchServerWhileConnected(t *testing.T) {
 				t.Fatal("accepted an unknown server")
 			}
 			app.path = t.TempDir()
-			if err := selectServer(target.ID); err == nil {
+			if err := selectServer(targetID); err == nil {
 				t.Fatal("accepted a selection that could not be saved")
 			}
-			if err := selectServer(first.ID); err != nil {
+			if err := selectServer(firstID); err != nil {
 				t.Fatalf("selecting the connected server should be a no-op: %v", err)
 			}
 			if oldInput.closed || launches != 0 || app.state.Status != connected ||
-				app.state.SelectedID != first.ID || !app.state.ConnectedAt.Equal(previousTime) {
+				app.state.SelectedID != firstID || !app.state.ConnectedAt.Equal(previousTime) {
 				t.Fatal("rejected or redundant selection changed the active connection")
 			}
 			app.path = path
 
-			app.state.Latency = &latencySnapshot{Running: true, Results: map[string]latencyResult{
-				first.ID:  {Status: latencySuccess, Milliseconds: 42},
-				target.ID: {Status: latencyChecking},
+			app.state.Latency = &latencySnapshot{Running: true, SubscriptionID: item.ID, Results: map[string]latencyResult{
+				firstID:  {Status: latencySuccess, Milliseconds: 42},
+				targetID: {Status: latencyChecking},
 			}}
 			probeCtx, cancelProbe := context.WithCancel(ctx)
 			defer cancelProbe()
@@ -123,18 +125,18 @@ func TestSwitchServerWhileConnected(t *testing.T) {
 				close(probeEvents)
 			}()
 
-			if err := selectServer(target.ID); err != nil {
+			if err := selectServer(targetID); err != nil {
 				t.Fatal(err)
 			}
 			if !oldInput.closed || launches != 0 || probeCtx.Err() == nil {
 				t.Fatal("switch did not stop the old engine and pause latency before launch")
 			}
 			if progress := app.state.Latency; !progress.Running || len(progress.Results) != 1 ||
-				progress.Results[first.ID].Milliseconds != 42 {
+				progress.Results[firstID].Milliseconds != 42 {
 				t.Fatal("switch did not preserve completed latency results and queue unfinished work")
 			}
 			_, persisted, err := loadProfiles(path)
-			if err != nil || persisted != target.ID {
+			if err != nil || persisted != targetID {
 				t.Fatalf("persisted selection = %q, err = %v", persisted, err)
 			}
 			checkPhase(stoppingForSwitch)
@@ -149,7 +151,7 @@ func TestSwitchServerWhileConnected(t *testing.T) {
 				app.update(tc.event)
 			}
 
-			if launches != 1 || app.state.SelectedID != target.ID || app.state.Error != tc.wantError {
+			if launches != 1 || app.state.SelectedID != targetID || app.state.Error != tc.wantError {
 				t.Fatalf("launches = %d, final state = %+v", launches, app.state)
 			}
 			if tc.wantError != "" {
@@ -166,7 +168,7 @@ func TestSwitchServerWhileConnected(t *testing.T) {
 			if app.latency == nil {
 				t.Fatal("queued latency did not resume after the switch")
 			}
-			app.clearLatency()
+			app.stopLatency()
 		})
 	}
 }
@@ -188,12 +190,15 @@ func TestSwitchServerAfterConnectionLoss(t *testing.T) {
 			return &engineProcess{}, nil
 		},
 	}
-	app.replaceProfiles([]subscription.Server{first, target}, first.ID)
+	one := profile{ID: "one", Servers: []subscription.Server{first}}
+	two := profile{ID: "two", Servers: []subscription.Server{target}}
+	targetID := two.rowID(target.ID)
+	app.replaceProfiles([]profile{one, two}, one.rowID(first.ID))
 
-	if err := app.handle(t.Context(), request{Method: "switchServer", Value: target.ID}); err != nil {
+	if err := app.handle(request{Method: "switchServer", Value: targetID}); err != nil {
 		t.Fatal(err)
 	}
-	if app.state.Status != connectingForSwitch || app.state.SelectedID != target.ID || app.state.Error != "" {
+	if app.state.Status != connectingForSwitch || app.state.SelectedID != targetID || app.state.Error != "" {
 		t.Fatalf("switch after connection loss = %+v, want the target to be connecting", app.state)
 	}
 	app.update(engineEvent{ready: true})

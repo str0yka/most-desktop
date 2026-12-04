@@ -36,12 +36,12 @@ func (s status) transitioning() bool {
 }
 
 type snapshot struct {
-	Status      status           `json:"status"`
-	Servers     []serverSummary  `json:"servers"`
-	SelectedID  string           `json:"selectedId"`
-	ConnectedAt time.Time        `json:"connectedAt,omitzero"`
-	Error       string           `json:"error,omitempty"`
-	Latency     *latencySnapshot `json:"latency,omitempty"`
+	Status        status           `json:"status"`
+	Subscriptions []profileSummary `json:"subscriptions"`
+	SelectedID    string           `json:"selectedId"`
+	ConnectedAt   time.Time        `json:"connectedAt,omitzero"`
+	Error         string           `json:"error,omitempty"`
+	Latency       *latencySnapshot `json:"latency,omitempty"`
 }
 
 type serverSummary struct {
@@ -53,21 +53,24 @@ type serverSummary struct {
 }
 
 type request struct {
-	ID     int    `json:"id"`
-	Method string `json:"method"`
-	Value  string `json:"value"`
+	ID              int    `json:"id"`
+	Method          string `json:"method"`
+	Value           string `json:"value"`
+	URL             string `json:"url"`
+	AllowDisconnect bool   `json:"allowDisconnect"`
 }
 
 type message struct {
-	ID            int           `json:"id,omitempty"`
-	State         *snapshot     `json:"state,omitempty"`
-	LatencyUpdate *latencyEvent `json:"latencyUpdate,omitempty"`
-	Error         string        `json:"error,omitempty"`
+	ID              int           `json:"id,omitempty"`
+	State           *snapshot     `json:"state,omitempty"`
+	LatencyUpdate   *latencyEvent `json:"latencyUpdate,omitempty"`
+	Error           string        `json:"error,omitempty"`
+	SubscriptionURL string        `json:"subscriptionURL,omitempty"`
 }
 
 type controller struct {
 	state        snapshot
-	servers      []subscription.Server
+	profiles     []profile
 	path         string
 	engine       *engineProcess
 	latency      *latencyRun
@@ -92,13 +95,13 @@ func main() {
 func runController(path string) error {
 	app := controller{path: path, state: snapshot{Status: disconnected}, launchEngine: startEngine}
 	defer func() {
-		app.clearLatency()
+		app.stopLatency()
 		if app.engine != nil {
 			app.engine.close()
 		}
 	}()
-	servers, selected, err := loadProfiles(path)
-	app.replaceProfiles(servers, selected)
+	profiles, selected, err := loadProfiles(path)
+	app.replaceProfiles(profiles, selected)
 	if err != nil {
 		app.setStatus(failed, "Couldn't load the server list. Import your subscription again.")
 	}
@@ -123,6 +126,13 @@ func runController(path string) error {
 	}()
 
 	output := json.NewEncoder(os.Stdout)
+	reply := func(response message, err error) error {
+		if err != nil {
+			response.Error = err.Error()
+		}
+		return output.Encode(response)
+	}
+	var download <-chan subscriptionDownload
 	for {
 		app.resumeLatency(ctx)
 		var events <-chan engineEvent
@@ -137,11 +147,32 @@ func runController(path string) error {
 		case <-ctx.Done():
 			return nil
 		case input := <-requests:
-			reply := message{ID: input.ID, State: &app.state}
-			if err := app.handle(ctx, input); err != nil {
-				reply.Error = err.Error()
+			var err error
+			switch input.Method {
+			case "getSubscriptionURL":
+				url, err := app.subscriptionURL(input.Value)
+				if err := reply(message{ID: input.ID, SubscriptionURL: url}, err); err != nil {
+					return err
+				}
+				continue
+			case "importSubscription", "refreshSubscription":
+				if download != nil {
+					err = errors.New("Wait for the current subscription download to finish.")
+				} else {
+					download, err = app.downloadSubscription(ctx, input)
+					if err == nil {
+						continue
+					}
+				}
+			default:
+				err = app.handle(input)
 			}
-			if err := output.Encode(reply); err != nil {
+			if err := reply(message{ID: input.ID, State: &app.state}, err); err != nil {
+				return err
+			}
+		case result := <-download:
+			download = nil
+			if err := reply(message{ID: result.requestID, State: &app.state}, app.completeSubscription(result)); err != nil {
 				return err
 			}
 		case event := <-events:
@@ -160,7 +191,7 @@ func runController(path string) error {
 			} else {
 				app.latency.cancel()
 				app.latency = nil
-				app.state.Latency.Running = false
+				app.state.Latency.finish()
 			}
 			if err := output.Encode(update); err != nil {
 				return err
@@ -169,33 +200,30 @@ func runController(path string) error {
 	}
 }
 
-func (app *controller) handle(ctx context.Context, input request) error {
+func (app *controller) handle(input request) error {
 	current := app.state.Status
 	switch input.Method {
 	case "getState":
 		return nil
 	case "checkLatency":
-		if len(app.servers) == 0 {
-			return errors.New("Add a subscription to check server latency.")
+		if app.profileIndex(input.Value) < 0 {
+			return errors.New("This subscription is no longer available.")
 		}
-		if app.state.Latency == nil || !app.state.Latency.Running {
-			app.state.Latency = &latencySnapshot{
-				Running: true,
-				Results: make(map[string]latencyResult, len(app.servers)),
-			}
-		}
+		return app.checkLatency(input.Value)
+	case "checkAllLatency":
+		return app.checkLatency("")
 	case "selectServer", "switchServer":
 		if current.transitioning() {
 			return errors.New("Choose a server after the VPN finishes connecting or disconnecting.")
 		}
-		server := app.findServer(input.Value)
+		server := findServer(app.profiles, input.Value)
 		if server == nil {
 			return errors.New("This server is no longer available.")
 		}
 		if current == connected && input.Value == app.state.SelectedID {
 			return nil
 		}
-		if err := app.setProfiles(app.servers, input.Value); err != nil {
+		if err := app.setProfiles(app.profiles, input.Value); err != nil {
 			return err
 		}
 		if current == connected {
@@ -205,31 +233,13 @@ func (app *controller) handle(ctx context.Context, input request) error {
 		} else {
 			app.setStatus(disconnected, "")
 		}
-	case "importSubscription":
-		if current == connected || current.transitioning() {
-			return errors.New("Disconnect the VPN before updating the server list.")
-		}
-		servers, err := subscription.Fetch(ctx, input.Value)
-		if err != nil {
-			return err
-		}
-		selected := servers[0].ID
-		for _, server := range servers {
-			if server.ID == app.state.SelectedID {
-				selected = server.ID
-				break
-			}
-		}
-		if err := app.setProfiles(servers, selected); err != nil {
-			return err
-		}
-		app.clearLatency()
-		app.setStatus(disconnected, "")
+	case "removeSubscription":
+		return app.removeSubscription(input.Value, input.AllowDisconnect)
 	case "connect":
 		if current == connected || current.transitioning() {
 			return nil
 		}
-		server := app.findServer(app.state.SelectedID)
+		server := findServer(app.profiles, app.state.SelectedID)
 		if server == nil {
 			return errors.New("Import a subscription and choose a server.")
 		}
@@ -274,7 +284,7 @@ func (app *controller) update(event engineEvent) {
 	}
 	app.engine = nil
 	if app.state.Status == stoppingForSwitch {
-		app.startConnection(app.findServer(app.state.SelectedID), connectingForSwitch)
+		app.startConnection(findServer(app.profiles, app.state.SelectedID), connectingForSwitch)
 		return
 	}
 	if event.error != "" {
@@ -295,47 +305,6 @@ func (app *controller) setStatus(next status, detail string) {
 		app.state.ConnectedAt = time.Now().UTC()
 	}
 	app.state.Status, app.state.Error = next, detail
-}
-
-func (app *controller) findServer(id string) *subscription.Server {
-	for index := range app.servers {
-		if app.servers[index].ID == id {
-			return &app.servers[index]
-		}
-	}
-	return nil
-}
-
-func (app *controller) setProfiles(servers []subscription.Server, selected string) error {
-	if err := saveProfiles(app.path, servers, selected); err != nil {
-		return errors.New("Couldn't save the server list on this computer.")
-	}
-	app.replaceProfiles(servers, selected)
-	return nil
-}
-
-func (app *controller) replaceProfiles(servers []subscription.Server, selected string) {
-	list := make([]serverSummary, 0, len(servers))
-	for _, server := range servers {
-		summary := serverSummary{ID: server.ID, Protocol: server.Protocol}
-		if server.Name != server.Host {
-			summary.Name = server.Name
-		}
-		var outbound struct {
-			Stream struct {
-				Network  string `json:"network"`
-				Security string `json:"security"`
-			} `json:"streamSettings"`
-		}
-		if json.Unmarshal(server.Outbound, &outbound) == nil {
-			summary.Transport = outbound.Stream.Network
-			summary.Security = outbound.Stream.Security
-		}
-		list = append(list, summary)
-	}
-	app.servers = servers
-	app.state.Servers = list
-	app.state.SelectedID = selected
 }
 
 var startupErrors = map[int]string{
