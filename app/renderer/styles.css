@@ -1,0 +1,286 @@
+[hidden] {
+  display: none !important;
+}
+
+body {
+  block-size: 100dvh;
+  grid-template-rows: auto minmax(0, 1fr);
+  background: #121212;
+}
+
+.window-titlebar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  inline-size: env(titlebar-area-width, 100%);
+  block-size: calc(env(titlebar-area-y, 0px) + env(titlebar-area-height, 30px));
+  padding-block-start: env(titlebar-area-y, 0px);
+  padding-inline: 10px;
+  -webkit-app-region: drag;
+  user-select: none;
+}
+
+.window-titlebar .next-wordmark {
+  block-size: 9px;
+}
+
+.window-accents {
+  position: absolute;
+  left: 50vw;
+  inset-block-end: 0;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  block-size: env(titlebar-area-height, 30px);
+  -webkit-app-region: no-drag;
+}
+
+.window-accent {
+  display: grid;
+  place-items: center;
+  inline-size: 28px;
+  block-size: calc(100% - 4px);
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+}
+
+.window-accent::before {
+  inline-size: 10px;
+  block-size: 10px;
+  border-radius: 50%;
+  background: var(--next-ascii-ink);
+  content: '';
+}
+
+.window-accent:hover {
+  background: #232323;
+}
+
+.window-accent[aria-pressed='true']::before {
+  outline: 1px solid #a4a4a4;
+  outline-offset: 2px;
+}
+
+.window-accent:focus-visible {
+  outline-offset: -2px;
+}
+
+.app-frame {
+  container-type: inline-size;
+  display: grid;
+  min-block-size: 0;
+}
+
+body[data-layout='glass'] .variant-d.most-app {
+  --frame-inset: 4px;
+  --frame-radius: calc(10px - var(--frame-inset));
+  inline-size: auto;
+  block-size: auto;
+  min-block-size: 0;
+  margin: 0 var(--frame-inset) var(--frame-inset);
+  border-radius: var(--frame-radius);
+  grid-template-rows: auto auto minmax(0, 1fr);
+  row-gap: var(--glass-gap);
+}
+
+body[data-layout='glass'] .most-app .next-connection {
+  min-inline-size: 0;
+  gap: 8px;
+}
+
+.most-app .next-connection:focus {
+  outline: none;
+}
+
+.most-app .next-connection:focus-visible .next-power {
+  outline: 2px solid var(--next-ink);
+  outline-offset: 4px;
+}
+
+.most-app:is(
+    [data-connection-status='loading'],
+    [data-connection-status='error'],
+    [data-connection-status='unavailable']
+  )
+  .next-status-announcement {
+  position: static;
+  inline-size: auto;
+  block-size: auto;
+  clip-path: none;
+  color: var(--next-muted);
+  font-size: 12px;
+}
+
+.variant-d.most-app[data-status='on']:has(.next-power-time[hidden]) .next-power-glyph-toggle svg {
+  transform: none;
+}
+
+.most-app .app-error,
+.most-app .import-error {
+  color: #ff9a9f;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.most-app .connection-error {
+  max-inline-size: 32ch;
+  margin: 0;
+}
+
+.most-app .server-error {
+  margin: 0 var(--next-gutter) 12px;
+}
+
+body[data-layout='glass'] .most-app .next-bottom {
+  min-block-size: 0;
+  min-inline-size: 0;
+  margin: -2px;
+  padding: 2px;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-width: thin;
+  scrollbar-color: var(--next-scroll) transparent;
+}
+
+body[data-layout='glass'] .most-app .next-bottom:has(.next-servers:not([hidden])) {
+  grid-template-rows: auto minmax(64px, 1fr);
+}
+
+body[data-layout='glass'] .most-app .next-bottom:has(.next-servers[hidden]) {
+  grid-template-rows: auto;
+  align-content: start;
+}
+
+body[data-layout='glass'] .most-app .next-subscription:has(.next-subscription-label[hidden]) {
+  inline-size: var(--next-icon-size);
+  padding: 0;
+  background: transparent;
+}
+
+body[data-layout='glass'] .most-app .next-subscription:not(:disabled):hover {
+  background: var(--next-hover);
+}
+
+.most-app .import-submit:disabled {
+  opacity: 0.55;
+}
+
+.most-app .import-submit:disabled:hover {
+  background: #fff;
+}
+
+#server-choices {
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.most-app .next-server > input {
+  position: absolute;
+  inset-block-start: 50%;
+  inset-inline-start: 0;
+  inline-size: 1px;
+  block-size: 1px;
+  margin: 0;
+  clip-path: inset(50%);
+}
+
+.most-app .next-server:has(:checked) {
+  background: var(--next-selected);
+}
+
+.most-app .next-server:has(:checked)::before {
+  grid-column: 1;
+  inline-size: 6px;
+  block-size: 6px;
+  border-radius: 50%;
+  background: var(--next-selection-mark);
+  content: '';
+}
+
+.most-app[data-status='on'] .next-server:has(:checked)::before {
+  background: var(--next-accent);
+}
+
+.most-app .next-server:has(:disabled):hover {
+  background: transparent;
+}
+
+.most-app .next-server:has(:checked:disabled):hover {
+  background: var(--next-selected);
+}
+
+.most-app .next-server:has(input:not(:disabled)) {
+  cursor: pointer;
+}
+
+.most-app .next-server:has(input:not(:disabled)):hover {
+  background: var(--next-hover);
+}
+
+.most-app .next-server:has(:focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+.most-app .server-icon {
+  display: grid;
+  place-items: center;
+  background: var(--next-selected);
+  color: var(--next-muted);
+}
+
+.most-app .server-flag {
+  object-fit: cover;
+}
+
+.most-app :is(.next-country, .next-city) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+@media (min-width: 680px) {
+  body[data-layout='glass'] .variant-d.most-app {
+    grid-template-rows: auto minmax(0, 1fr);
+    grid-template-areas:
+      'connection top'
+      'connection bottom';
+    row-gap: 0;
+  }
+}
+
+@media (max-width: 679px) and (max-height: 560px) {
+  body[data-layout='glass'] .variant-d.most-app {
+    --glass-gap: 8px;
+    padding: 8px;
+  }
+
+  body[data-layout='glass'] .most-app .next-connection {
+    min-block-size: 0;
+    padding-block: 8px;
+  }
+
+  body[data-layout='glass'] .most-app :is(.next-header, .next-servers-heading) {
+    min-block-size: 48px;
+  }
+
+  .variant-d.most-app .next-power {
+    inline-size: 112px;
+    block-size: 112px;
+  }
+
+  .variant-d.most-app .next-power-face {
+    inline-size: 94px;
+    block-size: 94px;
+  }
+
+  .variant-d.most-app .next-power-symbol {
+    inline-size: 32px;
+    block-size: 32px;
+  }
+}

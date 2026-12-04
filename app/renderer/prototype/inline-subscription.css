@@ -1,0 +1,139 @@
+.variant-d .next-import-panel {
+  --next-import-offset: -8px;
+  --next-import-motion: 210ms cubic-bezier(.2, .75, .3, 1);
+  --next-import-error: #ff9a9f;
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows var(--next-import-motion);
+}
+
+.variant-d .next-import-panel[data-placement="bottom"] {
+  --next-import-offset: 8px;
+}
+
+.variant-d .next-import-panel[data-open="true"] {
+  grid-template-rows: 1fr;
+}
+
+.next-import-panel > .next-import-clip {
+  min-block-size: 0;
+  min-inline-size: 0;
+  overflow: clip;
+}
+
+.next-import-panel form {
+  padding: 10px var(--next-gutter) 12px;
+  background: var(--next-surface);
+  opacity: 0;
+  transform: translateY(var(--next-import-offset));
+  transition: opacity 160ms ease, transform var(--next-import-motion);
+}
+
+.next-import-panel[data-open="true"] form {
+  opacity: 1;
+  transform: translateY(0);
+}
+
+.next-import-panel[data-placement="header"] form {
+  border-block-end: 1px solid var(--next-line);
+}
+
+.next-import-panel[data-placement="bottom"] form {
+  border-block-start: 1px solid var(--next-line);
+}
+
+.next-import-panel .import-heading {
+  margin-block-end: 8px;
+}
+
+.next-import-panel .import-heading h2 {
+  font-size: 15px;
+}
+
+.next-import-panel .import-close {
+  inline-size: auto;
+  min-inline-size: 32px;
+  block-size: auto;
+  min-block-size: 32px;
+  padding-inline: 9px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--next-muted);
+  font-size: 20px;
+  line-height: 1.2;
+}
+
+.next-import-panel[data-has-subscription="true"] .import-close {
+  display: none;
+}
+
+.next-import-panel label {
+  display: block;
+  margin-block-end: 6px;
+  color: var(--next-muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+
+.next-import-panel input {
+  inline-size: 100%;
+  min-block-size: 34px;
+  padding: 6px 10px;
+  border: 1px solid var(--next-line);
+  border-radius: 6px;
+  background: var(--next-field);
+  color: var(--next-ink);
+}
+
+.next-import-panel input::placeholder {
+  color: var(--next-muted);
+}
+
+.next-import-panel input:focus-visible {
+  outline: 2px solid var(--next-outline);
+  outline-offset: 1px;
+}
+
+.next-import-panel input[aria-invalid="true"] {
+  border-color: var(--next-import-error);
+  outline-color: var(--next-import-error);
+}
+
+.next-import-panel .import-error {
+  color: var(--next-import-error);
+}
+
+.next-import-panel .import-close:hover {
+  background: var(--next-hover);
+  color: var(--next-ink);
+}
+
+.next-import-panel .import-submit {
+  display: block;
+  min-block-size: 34px;
+  margin-block-start: 8px;
+  margin-inline-start: auto;
+  padding: 4px 12px;
+  border: 0;
+  border-radius: 999px;
+  background: #fff;
+  color: #141414;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.next-import-panel .import-submit:hover {
+  background: #ededed;
+}
+
+.next-import-panel .import-submit:focus-visible {
+  outline-color: var(--next-outline);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .variant-d .next-import-panel,
+  .next-import-panel form {
+    transition: none;
+  }
+}

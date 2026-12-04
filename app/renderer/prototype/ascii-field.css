@@ -1,0 +1,13 @@
+.variant-d .next-connection {
+  isolation: isolate;
+}
+
+.variant-d .next-ascii {
+  position: absolute;
+  z-index: -1;
+  inset: 0;
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+  pointer-events: none;
+}

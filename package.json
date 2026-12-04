@@ -1,0 +1,26 @@
+{
+  "name": "tunnel-vpn",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Windows VPN client built with Go and Electron",
+  "main": "app/main.cjs",
+  "scripts": {
+    "prepare": "node scripts/install-hooks.mjs",
+    "build": "node scripts/build.cjs",
+    "start": "electron .",
+    "lint:commits": "node scripts/lint-commits.mjs",
+    "check:pr": "node scripts/check-pull-request.mjs"
+  },
+  "devDependencies": {
+    "@commitlint/cli": "21.2.4",
+    "@commitlint/config-conventional": "21.2.4",
+    "@commitlint/lint": "21.2.4",
+    "@commitlint/load": "21.2.4",
+    "@commitlint/types": "21.3.0",
+    "electron": "45.5.0",
+    "husky": "9.1.7"
+  },
+  "dependencies": {
+    "flag-icons": "7.6.0"
+  }
+}

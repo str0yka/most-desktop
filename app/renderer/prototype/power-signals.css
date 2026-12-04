@@ -1,0 +1,157 @@
+.variant-d .next-power {
+  --power-rim: #151515;
+  --power-edge: #1b1b1b;
+  --power-edge-hover: #242424;
+  --power-face: #0b0b0b;
+  --power-face-hover: #101010;
+  --power-face-active: #151515;
+  --power-exit-duration: 105ms;
+
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 146px;
+  block-size: 146px;
+  padding: 0;
+  border: 2px solid var(--power-edge);
+  border-radius: 50%;
+  background-color: var(--power-rim);
+  color: var(--next-ink);
+  text-align: center;
+  transition: border-color 140ms ease-out;
+}
+
+.variant-d .next-power-face {
+  position: relative;
+  display: grid;
+  place-items: center;
+  inline-size: 122px;
+  block-size: 122px;
+  border-radius: 50%;
+  background-color: var(--power-face);
+  transition: background-color 140ms ease-out;
+}
+
+.variant-d .next-power-symbol {
+  position: relative;
+  inline-size: 39px;
+  block-size: 39px;
+}
+
+.variant-d .next-power-glyph {
+  --power-glyph-duration: 145ms;
+  --power-glyph-delay: var(--power-exit-duration);
+
+  position: absolute;
+  inset: 0;
+  transition: opacity var(--power-glyph-duration) ease-out var(--power-glyph-delay),
+    transform var(--power-glyph-duration) ease-out var(--power-glyph-delay);
+}
+
+.variant-d .next-power-glyph svg {
+  display: block;
+  inline-size: 100%;
+  block-size: 100%;
+}
+
+.variant-d .next-power-glyph-toggle path {
+  /* Center the visible strokes inside the SVG view box. */
+  transform: translateY(2px);
+}
+
+.variant-d:not([data-status="connecting"]) .next-power-glyph-cancel,
+.variant-d[data-status="connecting"] .next-power-glyph-toggle {
+  --power-glyph-duration: var(--power-exit-duration);
+  --power-glyph-delay: 0ms;
+
+  opacity: 0;
+  transform: scale(.78);
+}
+
+.variant-d .next-power-glyph-toggle svg {
+  color: #828282;
+  transition: transform 180ms ease-out, color 200ms ease-out;
+}
+
+.variant-d[data-status="on"] .next-power-glyph-toggle svg {
+  color: var(--next-accent);
+  transform: translateY(-12px) scale(.86);
+  transition-duration: var(--power-exit-duration);
+}
+
+body[data-layout="glass"] .variant-d[data-status="on"] .next-power-glyph-toggle svg {
+  filter: drop-shadow(0 0 5px currentColor);
+  transition-property: transform, color, filter;
+}
+
+.variant-d .next-power:hover:not(:disabled) {
+  border-color: var(--power-edge-hover);
+}
+
+.variant-d .next-power:hover:not(:disabled) .next-power-face {
+  background-color: var(--power-face-hover);
+}
+
+.variant-d .next-power:active:not(:disabled) .next-power-face {
+  background-color: var(--power-face-active);
+}
+
+.variant-d .next-power:focus-visible {
+  outline: 2px solid var(--next-ink);
+  outline-offset: 4px;
+}
+
+.variant-d[data-status="off"] .next-power:disabled .next-power-glyph-toggle svg {
+  color: #606060;
+}
+
+.variant-d:is([data-status="connecting"], [data-status="disconnecting"]) .next-power::after {
+  position: absolute;
+  inset: -2px;
+  border: 2px solid transparent;
+  border-block-start-color: var(--next-ink);
+  border-radius: inherit;
+  content: "";
+  pointer-events: none;
+  animation: next-power-turn 1.25s linear infinite;
+}
+
+.variant-d[data-status="disconnecting"] .next-power {
+  cursor: wait;
+}
+
+.variant-d .next-power-time {
+  position: absolute;
+  inset-block-start: calc(50% + 10px);
+  inset-inline: 0;
+  color: var(--next-muted);
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  opacity: 0;
+  transform: translateY(4px);
+  transition: opacity 160ms ease-out, transform 220ms ease-out;
+}
+
+.variant-d[data-status="on"] .next-power-time {
+  opacity: 1;
+  transform: none;
+  transition-delay: var(--power-exit-duration);
+}
+
+@keyframes next-power-turn {
+  to { transform: rotate(1turn); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .variant-d :is(.next-power, .next-power-face, .next-power-glyph, .next-power-glyph-toggle svg, .next-power-time),
+  .variant-d[data-status="on"] :is(.next-power-glyph-toggle svg, .next-power-time) {
+    transition: none;
+  }
+
+  .variant-d:is([data-status="connecting"], [data-status="disconnecting"]) .next-power::after {
+    animation: none;
+  }
+}

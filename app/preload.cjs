@@ -1,0 +1,20 @@
+const { contextBridge, ipcRenderer } = require('electron');
+
+async function request(method, value) {
+  const response = await ipcRenderer.invoke('vpn:request', method, value);
+  if (response.error) throw new Error(response.error);
+  return response.state;
+}
+
+contextBridge.exposeInMainWorld('vpn', {
+  getState: () => request('getState'),
+  importSubscription: (url) => request('importSubscription', url),
+  selectServer: (id) => request('selectServer', id),
+  connect: () => request('connect'),
+  disconnect: () => request('disconnect'),
+  onState(callback) {
+    const listener = (_event, state) => callback(state);
+    ipcRenderer.on('vpn:state', listener);
+    return () => ipcRenderer.removeListener('vpn:state', listener);
+  },
+});

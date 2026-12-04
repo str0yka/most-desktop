@@ -1,0 +1,136 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; base-uri 'none'; form-action 'none'">
+    <title>Most</title>
+    <link rel="stylesheet" href="prototype/prototype.css">
+    <link rel="stylesheet" href="prototype/variant-d.css">
+    <link rel="stylesheet" href="prototype/power-signals.css">
+    <link rel="stylesheet" href="prototype/inline-subscription.css">
+    <link rel="stylesheet" href="prototype/ascii-field.css">
+    <link rel="stylesheet" href="prototype/glass-layout.css">
+    <link rel="stylesheet" href="styles.css">
+    <script defer src="renderer.js"></script>
+    <script defer src="prototype/ascii-field.js"></script>
+  </head>
+  <body data-layout="glass" data-accent="pink">
+    <header class="window-titlebar">
+      <img class="next-wordmark" src="prototype/most-logo.svg" alt="">
+      <div class="window-accents" role="group" aria-label="Accent color">
+        <button class="window-accent" type="button" data-accent="pink" aria-label="Fuchsia" title="Fuchsia" aria-pressed="true"></button>
+        <button class="window-accent" type="button" data-accent="blue" aria-label="Blue" title="Blue" aria-pressed="false"></button>
+        <button class="window-accent" type="button" data-accent="green" aria-label="Green" title="Green" aria-pressed="false"></button>
+      </div>
+    </header>
+    <div class="app-frame">
+      <main id="app" class="prototype-app variant-d most-app" data-status="off" data-connection-status="loading">
+        <div class="next-top">
+          <header class="next-header">
+            <h1 class="next-brand"><img class="next-wordmark" src="prototype/most-logo.svg" alt="Most"></h1>
+          </header>
+        </div>
+
+        <section id="connection" class="next-connection" aria-label="VPN connection" tabindex="-1">
+          <canvas class="next-ascii" aria-hidden="true"></canvas>
+          <button id="connection-button" class="next-power" type="button" aria-label="Connect VPN" disabled>
+            <span class="next-power-face" aria-hidden="true">
+              <span class="next-power-symbol">
+                <span class="next-power-glyph next-power-glyph-toggle">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                    <path d="M12 2v10m5.65-7.65a8 8 0 1 1-11.3 0"/>
+                  </svg>
+                </span>
+                <span class="next-power-glyph next-power-glyph-cancel">
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+                    <path d="m6 6 12 12M18 6 6 18"/>
+                  </svg>
+                </span>
+              </span>
+              <time id="elapsed" class="next-power-time">00:00:00</time>
+            </span>
+          </button>
+          <span id="connection-status" class="next-status-announcement" role="status">Checking VPN status…</span>
+          <p id="connection-error" class="app-error connection-error" role="alert" hidden></p>
+        </section>
+
+        <section class="next-bottom" aria-labelledby="servers-title">
+          <div class="next-servers-panel">
+            <div class="next-servers-heading">
+              <div class="next-servers-caption">
+                <h2 id="servers-title">Servers</h2>
+                <p id="server-detail">Loading servers…</p>
+              </div>
+              <div class="next-server-actions">
+                <button id="subscription-trigger" class="next-subscription" type="button" aria-label="Add subscription"
+                  aria-controls="inline-import" aria-expanded="false" disabled>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false">
+                    <path d="M12 5v14M5 12h14"/>
+                  </svg>
+                  <span id="subscription-label" class="next-subscription-label">Add subscription</span>
+                </button>
+              </div>
+            </div>
+
+            <section id="inline-import" class="next-import-panel" aria-labelledby="import-title"
+              data-open="false" inert>
+              <div class="next-import-clip">
+                <form id="import-form" novalidate>
+                  <div class="import-heading">
+                    <h2 id="import-title">Add subscription</h2>
+                  </div>
+                  <label for="subscription">VPN provider URL</label>
+                  <input id="subscription" type="password" inputmode="url" autocomplete="off" autocapitalize="none"
+                    spellcheck="false" placeholder="https://" aria-describedby="subscription-error" required disabled>
+                  <p id="subscription-error" class="import-error" role="alert" hidden></p>
+                  <button id="import-button" type="submit" class="import-submit" disabled>Add subscription</button>
+                </form>
+              </div>
+            </section>
+            <p id="server-error" class="app-error server-error" role="alert" hidden></p>
+          </div>
+
+          <div id="server-panel" class="next-servers" hidden>
+            <div class="next-server-scroll" role="region" aria-labelledby="servers-title" tabindex="0">
+              <fieldset id="server-choices" aria-labelledby="servers-title" aria-describedby="server-detail">
+                <ul id="server-list" class="next-server-list" role="list"></ul>
+              </fieldset>
+            </div>
+          </div>
+        </section>
+
+        <footer class="next-footer" hidden>
+          <a class="next-author-link" href="https://github.com/stroykov" target="_blank" rel="noopener noreferrer">
+            <img class="next-author-mark" src="prototype/author-logo.svg" alt="">
+            <span>by stroykov</span>
+          </a>
+          <small class="next-copyright">© 2026</small>
+        </footer>
+      </main>
+    </div>
+
+    <template id="server-row">
+      <li>
+        <label class="next-server">
+          <input type="radio" name="vpn-server">
+          <span class="server-flag server-icon" aria-hidden="true">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+              stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" focusable="false">
+              <rect x="3" y="4" width="18" height="7" rx="2"/>
+              <rect x="3" y="13" width="18" height="7" rx="2"/>
+              <path d="M7 7.5h.01M7 16.5h.01"/>
+            </svg>
+          </span>
+          <span class="next-location">
+            <span class="next-country"></span>
+            <span class="next-city"></span>
+          </span>
+        </label>
+      </li>
+    </template>
+  </body>
+</html>

@@ -1,0 +1,71 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Most · Prototype</title>
+    <link rel="stylesheet" href="prototype.css">
+    <link rel="stylesheet" href="variant-d.css">
+    <link rel="stylesheet" href="power-signals.css">
+    <link rel="stylesheet" href="inline-subscription.css">
+    <link rel="stylesheet" href="ascii-field.css">
+    <link rel="stylesheet" href="glass-layout.css">
+    <script defer src="prototype.js"></script>
+    <script defer src="variant-d.js"></script>
+    <script defer src="ascii-field.js"></script>
+  </head>
+  <body>
+    <div class="preview-stage">
+      <main id="app" class="prototype-app variant-d"></main>
+    </div>
+
+    <aside class="preview-toolbar" aria-label="Prototype settings">
+      <div class="preview-field preview-layout">
+        <label for="preview-layout">Layout</label>
+        <select id="preview-layout">
+          <option value="classic">Current</option>
+          <option value="glass">Glass</option>
+        </select>
+      </div>
+      <div class="preview-field">
+        <label for="scenario">Scenario</label>
+        <select id="scenario">
+          <option value="ready">Subscription added</option>
+          <option value="empty">First launch</option>
+          <option value="on">VPN connected</option>
+        </select>
+      </div>
+      <div class="preview-field">
+        <label for="preview-accent">Accent</label>
+        <select id="preview-accent">
+          <option value="green">Green</option>
+          <option value="blue">Blue</option>
+          <option value="pink">Fuchsia</option>
+        </select>
+      </div>
+      <div class="preview-field">
+        <label for="preview-width">Width</label>
+        <input id="preview-width" type="range" min="320" max="820" step="10" value="380">
+      </div>
+    </aside>
+
+    <template id="inline-import-template">
+      <section id="inline-import" class="next-import-panel" aria-labelledby="import-title" data-open="false" inert>
+        <div class="next-import-clip">
+          <form id="import-form" novalidate>
+            <div class="import-heading">
+              <h2 id="import-title">Add subscription</h2>
+              <button type="button" id="close-import" class="import-close" aria-label="Close subscription form">×</button>
+            </div>
+            <label for="subscription">VPN provider URL</label>
+            <input id="subscription" type="url" autocomplete="off" spellcheck="false"
+              placeholder="https://" aria-describedby="subscription-error">
+            <p id="subscription-error" class="import-error" role="alert" hidden></p>
+            <button type="submit" class="import-submit">Add subscription</button>
+          </form>
+        </div>
+      </section>
+    </template>
+
+  </body>
+</html>

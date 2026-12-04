@@ -1,0 +1,146 @@
+@font-face {
+  font-family: Inter;
+  src: url("fonts/inter.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: 100dvh;
+  margin: 0;
+  background: #111;
+  color: #f5f5f5;
+  color-scheme: dark;
+  font: 14px/1.45 Inter, "Segoe UI", sans-serif;
+}
+
+button, select, input {
+  font: inherit;
+}
+
+button:not(:disabled), select {
+  cursor: pointer;
+}
+
+button:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.preview-stage {
+  --preview-gutter: 32px;
+  container-type: inline-size;
+  display: grid;
+  place-items: start center;
+  justify-self: center;
+  inline-size: min(100%, calc(var(--preview-width, 380px) + 2 * var(--preview-gutter)));
+  padding: clamp(26px, 11dvh, 105px) var(--preview-gutter) 20px;
+}
+
+.prototype-app {
+  width: 100%;
+  min-width: 0;
+  outline: none;
+}
+
+.preview-toolbar {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  justify-self: center;
+  gap: 8px;
+  max-width: calc(100% - 24px);
+  margin-bottom: 20px;
+  padding: 6px;
+  border: 1px solid #303030;
+  border-radius: 12px;
+  background: #171717;
+}
+
+.preview-field {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.preview-field label {
+  color: #c9c9c9;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.preview-field select {
+  min-width: 0;
+  min-height: 32px;
+  padding: 0 6px;
+  border: 1px solid #414141;
+  border-radius: 5px;
+  background: #232323;
+  color: #f5f5f5;
+  font-size: 12px;
+}
+
+#preview-width {
+  inline-size: 112px;
+  max-inline-size: 100%;
+  min-block-size: 32px;
+  margin: 0;
+  accent-color: #c9c9c9;
+}
+
+.import-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.import-heading h2 {
+  margin: 0;
+  font-weight: 650;
+  letter-spacing: -.025em;
+}
+
+.import-close {
+  padding-block: 0;
+}
+
+.import-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+}
+
+@media (max-width: 700px), (max-height: 700px) {
+  .preview-stage {
+    padding-top: 16px;
+  }
+}
+
+@media (max-width: 900px) {
+  .preview-stage {
+    --preview-gutter: 16px;
+  }
+
+  .preview-toolbar {
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+    gap: 6px 8px;
+    width: min(100% - 24px, 380px);
+    margin-bottom: 10px;
+  }
+
+  .preview-field {
+    display: grid;
+    gap: 2px;
+  }
+
+  .preview-field select {
+    width: 100%;
+  }
+}
+
