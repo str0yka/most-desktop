@@ -63,8 +63,16 @@
               <div class="next-servers-caption">
                 <h2 id="servers-title">Servers</h2>
                 <p id="server-detail">Loading servers…</p>
+                <span id="latency-announcement" class="next-status-announcement" role="status"></span>
               </div>
               <div class="next-server-actions">
+                <button id="check-latency" class="next-speedometer" type="button" aria-label="Check latency"
+                  title="Check latency" disabled>
+                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                    <path d="m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0"/>
+                  </svg>
+                </button>
                 <button id="subscription-trigger" class="next-subscription" type="button" aria-label="Add subscription"
                   aria-controls="inline-import" aria-expanded="false" disabled>
                   <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -129,6 +137,11 @@
             <span class="next-country"></span>
             <span class="next-city"></span>
           </span>
+          <span class="next-latency" data-status="idle" aria-hidden="true">
+            <span class="latency-value"></span>
+            <span class="latency-strips"><span></span><span></span><span></span></span>
+          </span>
+          <span class="latency-description" hidden></span>
         </label>
       </li>
     </template>

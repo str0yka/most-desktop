@@ -18,6 +18,8 @@ const importButton = document.querySelector('#import-button');
 const importError = document.querySelector('#subscription-error');
 const serverPanel = document.querySelector('#server-panel');
 const serverDetail = document.querySelector('#server-detail');
+const latencyButton = document.querySelector('#check-latency');
+const latencyAnnouncement = document.querySelector('#latency-announcement');
 const serverChoices = document.querySelector('#server-choices');
 const serverList = document.querySelector('#server-list');
 const serverError = document.querySelector('#server-error');
@@ -37,11 +39,22 @@ const graphemes = new Intl.Segmenter('en', { granularity: 'grapheme' });
 const regionNames = new Intl.DisplayNames('en', { type: 'region', fallback: 'none' });
 const emoji = /\p{RGI_Emoji}|\p{Emoji_Presentation}|[0-9#*]\u20e3/v;
 const regionalFlag = /^\p{RGI_Emoji_Flag_Sequence}$/v;
-const errors = { connection: '', import: '', select: '' };
+const latencyDescriptions = {
+  queued: 'Waiting to check latency.',
+  checking: 'Checking latency.',
+  unavailable: 'Latency unavailable.',
+};
+
+const errors = { connection: '', import: '', select: '', latency: '' };
+const serverRows = new Map();
 let state = null;
+let revision = -1;
+let workerUnavailable = false;
 let pending = null;
+let latencyRequestPending = false;
+let wasCheckingLatency = false;
+let checkedLatencies = 0;
 let importOpen = false;
-let eventCount = 0;
 let renderedServers = '';
 
 function setAccent(accent) {
@@ -95,15 +108,53 @@ function serverProtocol({ protocol, transport, security }) {
     .filter(Boolean).join(' / ');
 }
 
-function renderServers(servers, selectedId) {
+function isLatencyComplete(result) {
+  return result?.status === 'success' || result?.status === 'unavailable';
+}
+
+function showLatencyProgress(serverCount) {
+  show(serverDetail, `${checkedLatencies} / ${serverCount} checked`);
+}
+
+function renderLatency(row, result, running) {
+  const status = result?.status ?? (running ? 'queued' : 'idle');
+  let kind = status;
+  let value = '';
+  let description = latencyDescriptions[status] ?? '';
+  if (status === 'success') {
+    const { milliseconds } = result;
+    kind = milliseconds < 250 ? 'fast' : milliseconds < 1000 ? 'medium' : 'slow';
+    value = `${milliseconds}ms`;
+    description = `Latency ${milliseconds} ms (${kind}).`;
+  } else if (status === 'unavailable') {
+    value = 'n/a';
+  } else if (running) {
+    value = '…';
+  }
+
+  const indicator = row.querySelector('.next-latency');
+  const label = row.querySelector('.latency-value');
+  const detail = row.querySelector('.latency-description');
+  if (indicator.dataset.status !== kind) indicator.dataset.status = kind;
+  if (label.textContent !== value) label.textContent = value;
+  if (detail.textContent !== description) detail.textContent = description;
+}
+
+function renderServers(servers, selectedId, latency) {
   const signature = JSON.stringify(servers);
   if (signature !== renderedServers) {
     renderedServers = signature;
+    serverRows.clear();
     const rows = document.createDocumentFragment();
 
     for (const [index, server] of servers.entries()) {
       const row = rowTemplate.content.cloneNode(true);
-      row.querySelector('input').value = server.id;
+      const radio = row.querySelector('input');
+      const detail = row.querySelector('.latency-description');
+      detail.id = `server-latency-${index}`;
+      radio.setAttribute('aria-describedby', detail.id);
+      radio.value = server.id;
+      serverRows.set(server.id, radio);
       const location = serverLocation(server.name?.trim() || '');
       const name = row.querySelector('.next-country');
       name.textContent = location.name || 'Server ' + (index + 1);
@@ -128,8 +179,12 @@ function renderServers(servers, selectedId) {
     serverList.replaceChildren(rows);
   }
 
-  for (const radio of serverList.querySelectorAll('input')) {
-    radio.checked = radio.value === selectedId;
+  checkedLatencies = 0;
+  for (const [id, radio] of serverRows) {
+    radio.checked = id === selectedId;
+    const result = latency?.results?.[id];
+    renderLatency(radio.parentElement, result, latency?.running);
+    if (isLatencyComplete(result)) checkedLatencies++;
   }
 }
 
@@ -162,6 +217,8 @@ function render() {
   const hasSelection = servers.some(({ id }) => id === state?.selectedId);
   const canEdit = status === 'disconnected' || status === 'error';
   const canImport = canEdit && !pending;
+  const latency = state?.latency;
+  const checkingLatency = Boolean(latency?.running);
 
   if (app.dataset.status !== view.appearance) app.dataset.status = view.appearance;
   app.dataset.connectionStatus = status;
@@ -201,11 +258,19 @@ function render() {
     : status === 'unavailable' ? 'Server list unavailable.'
       : status === 'connected' ? 'Disconnect to switch servers'
         : !hasServers ? 'No servers yet' : '';
-  show(serverDetail, detail);
   serverPanel.hidden = !hasServers;
   serverChoices.disabled = !canEdit || Boolean(pending && pending !== 'select');
-  renderServers(servers, state?.selectedId);
-  show(serverError, errors.select);
+  renderServers(servers, state?.selectedId, latency);
+
+  latencyButton.disabled = !hasServers || workerUnavailable || latencyRequestPending || checkingLatency || pending === 'import';
+  if (checkingLatency) showLatencyProgress(servers.length);
+  else show(serverDetail, detail);
+  if (checkingLatency !== wasCheckingLatency) {
+    wasCheckingLatency = checkingLatency;
+    latencyAnnouncement.textContent = checkingLatency ? 'Checking server latency.'
+      : latency ? 'Server latency check complete.' : '';
+  }
+  show(serverError, errors.select || errors.latency);
 }
 
 function errorMessage(error, fallback) {
@@ -213,21 +278,39 @@ function errorMessage(error, fallback) {
   return message || fallback;
 }
 
+function applySnapshot(snapshot) {
+  if (snapshot.revision <= revision) return false;
+  revision = snapshot.revision;
+  const { latency } = snapshot.state;
+  state = latency?.running
+    ? { ...snapshot.state, latency: { ...latency, results: { ...latency.results } } }
+    : snapshot.state;
+  workerUnavailable = Boolean(snapshot.workerUnavailable);
+  return true;
+}
+
+function applyLatencyUpdate(update) {
+  if (update.revision <= revision || !state?.latency?.running) return;
+  const { serverId, result } = update.latencyUpdate;
+  const radio = serverRows.get(serverId);
+  if (!radio) return;
+
+  revision = update.revision;
+  const { results } = state.latency;
+  const wasComplete = isLatencyComplete(results[serverId]);
+  results[serverId] = result;
+  checkedLatencies += Number(isLatencyComplete(result)) - Number(wasComplete);
+  renderLatency(radio.parentElement, result, true);
+  showLatencyProgress(state.servers.length);
+}
+
 async function run(kind, action, fallback, onSuccess) {
   pending = kind;
   errors[kind] = '';
-  const previousEventCount = eventCount;
   render();
 
   try {
-    const snapshot = await action();
-    if (previousEventCount === eventCount) {
-      state = snapshot;
-    } else {
-      const currentEventCount = eventCount;
-      const latestState = await vpnClient.getState().catch(() => null);
-      if (latestState && currentEventCount === eventCount) state = latestState;
-    }
+    applySnapshot(await action());
     onSuccess?.();
     return true;
   } catch (error) {
@@ -256,6 +339,23 @@ function toggleImport() {
   (importOpen ? subscriptionUrl : subscriptionTrigger).focus();
 }
 
+async function checkLatency() {
+  if (latencyButton.disabled) return;
+
+  latencyRequestPending = true;
+  errors.latency = '';
+  render();
+  try {
+    applySnapshot(await vpnClient.checkLatency());
+  } catch (error) {
+    errors.latency = errorMessage(error, 'Could not check server latency.');
+  } finally {
+    latencyRequestPending = false;
+    render();
+  }
+}
+
+latencyButton.addEventListener('click', checkLatency);
 subscriptionTrigger.addEventListener('click', toggleImport);
 inlineImport.addEventListener('transitionend', (event) => {
   if (event.target === inlineImport && importOpen && document.activeElement === subscriptionUrl) {
@@ -290,6 +390,7 @@ subscriptionForm.addEventListener('submit', async (event) => {
   const saved = await run('import', () => vpnClient.importSubscription(url), 'Could not load the subscription.', () => {
     closeImport();
     errors.select = '';
+    errors.latency = '';
   });
   const target = saved ? (connectionButton.disabled ? subscriptionTrigger : connectionButton) : subscriptionUrl;
   target.focus();
@@ -325,9 +426,12 @@ async function initialize() {
   }
 
   const unsubscribe = vpnClient.onState((snapshot) => {
-    eventCount++;
-    state = snapshot;
-    if (!pending) errors.connection = '';
+    if (snapshot.latencyUpdate) {
+      applyLatencyUpdate(snapshot);
+      return;
+    }
+    if (!applySnapshot(snapshot)) return;
+    if (!snapshot.reply && !pending) errors.connection = '';
     render();
   });
   const timer = window.setInterval(updateTimer, 1000);
@@ -337,8 +441,7 @@ async function initialize() {
   }, { once: true });
 
   try {
-    const initialState = await vpnClient.getState();
-    if (!eventCount) state = initialState;
+    applySnapshot(await vpnClient.getState());
   } catch (error) {
     if (!state) errors.connection = errorMessage(error, 'Could not check the VPN status.');
   }

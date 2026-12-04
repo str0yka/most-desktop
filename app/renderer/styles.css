@@ -104,7 +104,7 @@ body[data-layout='glass'] .most-app .next-connection {
     [data-connection-status='error'],
     [data-connection-status='unavailable']
   )
-  .next-status-announcement {
+  #connection-status {
   position: static;
   inline-size: auto;
   block-size: auto;
@@ -160,8 +160,12 @@ body[data-layout='glass'] .most-app .next-subscription:has(.next-subscription-la
   background: transparent;
 }
 
-body[data-layout='glass'] .most-app .next-subscription:not(:disabled):hover {
+body[data-layout='glass'] .most-app :is(.next-subscription, .next-speedometer):not(:disabled):hover {
   background: var(--next-hover);
+}
+
+.most-app .next-speedometer:disabled {
+  opacity: .6;
 }
 
 .most-app .import-submit:disabled {
@@ -170,6 +174,112 @@ body[data-layout='glass'] .most-app .next-subscription:not(:disabled):hover {
 
 .most-app .import-submit:disabled:hover {
   background: #fff;
+}
+
+body[data-layout='glass'] .most-app .next-server {
+  --server-column-gap: 10px;
+  grid-template-columns: var(--next-icon-size) minmax(0, 1fr) auto;
+  column-gap: var(--server-column-gap);
+}
+
+body[data-layout='glass'] .most-app .next-server > .server-flag {
+  grid-column: 1;
+}
+
+body[data-layout='glass'] .most-app .next-server > .next-location {
+  grid-column: 2;
+}
+
+.most-app .next-latency {
+  --latency-track: rgb(255 255 255 / 24%);
+  --latency-checking: rgb(255 255 255 / 48%);
+  --latency-fast: #55dc87;
+  --latency-medium: #f5ca6d;
+  --latency-slow: #ef8186;
+  display: grid;
+  grid-column: 3;
+  grid-template-columns: 8ch 12px;
+  align-items: center;
+  column-gap: var(--server-column-gap);
+  inline-size: max-content;
+  min-block-size: 1lh;
+  color: var(--next-muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  line-height: 16px;
+  text-align: end;
+  white-space: nowrap;
+}
+
+.next-latency[data-status='idle'] {
+  visibility: hidden;
+}
+
+.latency-strips {
+  display: grid;
+  gap: 2px;
+}
+
+.latency-strips > span {
+  block-size: 2px;
+  border-radius: 2px / 1px;
+  background-color: var(--latency-fill, var(--latency-track));
+}
+
+.next-latency[data-status='fast'] .latency-strips > span {
+  --latency-fill: var(--latency-fast);
+}
+
+.next-latency[data-status='medium'] .latency-strips > :nth-child(n + 2) {
+  --latency-fill: var(--latency-medium);
+}
+
+.next-latency[data-status='slow'] .latency-strips > :last-child {
+  --latency-fill: var(--latency-slow);
+}
+
+.next-latency[data-status='checking'] .latency-strips > span {
+  animation: latency-check 1050ms steps(1, end) infinite;
+}
+
+.next-latency[data-status='checking'] .latency-strips > :first-child {
+  animation-delay: -350ms;
+}
+
+.next-latency[data-status='checking'] .latency-strips > :nth-child(2) {
+  animation-delay: -700ms;
+}
+
+@keyframes latency-check {
+  from {
+    background-color: var(--latency-checking);
+  }
+
+  33.333%,
+  to {
+    background-color: var(--latency-track);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .next-latency[data-status='checking'] .latency-strips > span {
+    animation: none;
+  }
+
+  .next-latency[data-status='checking'] .latency-strips > :last-child {
+    --latency-fill: var(--latency-checking);
+  }
+}
+
+@media (forced-colors: active) {
+  .latency-strips {
+    --latency-track: GrayText;
+    --latency-checking: CanvasText;
+    --latency-fast: Highlight;
+    --latency-medium: Highlight;
+    --latency-slow: Highlight;
+    forced-color-adjust: none;
+  }
 }
 
 #server-choices {
@@ -193,33 +303,23 @@ body[data-layout='glass'] .most-app .next-subscription:not(:disabled):hover {
   background: var(--next-selected);
 }
 
-.most-app .next-server:has(:checked)::before {
-  grid-column: 1;
-  inline-size: 6px;
-  block-size: 6px;
-  border-radius: 50%;
-  background: var(--next-selection-mark);
-  content: '';
-}
-
-.most-app[data-status='on'] .next-server:has(:checked)::before {
-  background: var(--next-accent);
-}
-
-.most-app .next-server:has(:disabled):hover {
+.most-app .next-server:has(input:disabled:not(:checked)):hover {
   background: transparent;
-}
-
-.most-app .next-server:has(:checked:disabled):hover {
-  background: var(--next-selected);
 }
 
 .most-app .next-server:has(input:not(:disabled)) {
   cursor: pointer;
 }
 
-.most-app .next-server:has(input:not(:disabled)):hover {
+.most-app .next-server:has(input:enabled:not(:checked)):hover {
   background: var(--next-hover);
+}
+
+@media (forced-colors: active) {
+  .most-app .next-server:has(:checked) {
+    outline: 1px solid Highlight;
+    outline-offset: -1px;
+  }
 }
 
 .most-app .next-server:has(:focus-visible) {
