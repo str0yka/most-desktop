@@ -148,8 +148,7 @@ body[data-layout='glass'] .most-app .next-connection {
   padding: 8px;
   overflow: auto;
   overscroll-behavior-y: contain;
-  scrollbar-width: thin;
-  scrollbar-color: var(--next-scroll) transparent;
+  scrollbar-width: none;
   scroll-padding: 8px;
 }
 
@@ -482,12 +481,12 @@ body[data-layout='glass'] .most-app .next-server:has(.next-latency[data-status='
   animation: latency-check 1050ms steps(1, end) infinite;
 }
 
-.next-latency[data-status='checking'] .latency-strips > :first-child {
-  animation-delay: -350ms;
-}
-
 .next-latency[data-status='checking'] .latency-strips > :nth-child(2) {
   animation-delay: -700ms;
+}
+
+.next-latency[data-status='checking'] .latency-strips > :last-child {
+  animation-delay: -350ms;
 }
 
 @keyframes latency-check {
