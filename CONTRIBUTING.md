@@ -28,6 +28,10 @@ issue/12-connection-status 🌉 fix(ui): show connection errors
 
 Include `Closes #<number>` in the description.
 
-When you squash merge, keep the pull request title as the commit title. You can also commit directly to `main`.
+Add a `## What's new?` section with a short description of the change for users. This text appears in the release notes. For a change with no user impact, write `Нет пользовательских изменений` as the only line in the section.
+
+The **Pull request policy** check reruns when you edit the description. Wait for it to pass before merging. Require the **Pull request policy** check for `main` in the repository settings.
+
+When you squash merge, keep the pull request title as the commit title.
 
 In the repository settings, enable **Allow squash merging** and set the default commit message to **Pull request title**. [GitHub's squash merge settings](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/configuring-pull-request-merges/configuring-commit-squashing-for-pull-requests)

@@ -1,5 +1,6 @@
 import { branchPattern, readBranchPrefix } from './commit-policy.mjs';
 import { lintMessage } from './lint-message.mjs';
+import { readWhatsNew } from './whats-new.mjs';
 
 /**
  * @typedef {object} PullRequestInput
@@ -39,6 +40,10 @@ export const checkPullRequest = async (pullRequest) => {
   const issueNumber = /^issue\/([1-9]\d*)-/u.exec(branch)?.[1];
   if (issueNumber !== undefined && !hasClosingReference(pullRequest.body, issueNumber)) {
     errors.push(`include "Closes #${issueNumber}" in the pull request description`);
+  }
+  const releaseNotes = readWhatsNew(pullRequest.body);
+  if (releaseNotes.kind === 'missing' || releaseNotes.kind === 'invalid') {
+    errors.push(`fill one "## What's new?" section with a user-facing change or the exact line "Нет пользовательских изменений"`);
   }
   return errors;
 };

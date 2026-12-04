@@ -1,0 +1,52 @@
+name: Pull requests
+
+on:
+  pull_request:
+    branches: [main, 'issue/*']
+    types: [opened, synchronize, reopened, edited]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: pull-request-policy-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  pull-request-policy:
+    name: Pull request policy
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Test pull request policy
+        run: node --test scripts/pull-request-policy.test.mjs
+
+      - name: Check pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          PR_BASE: ${{ github.event.pull_request.base.ref }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          current_event="$RUNNER_TEMP/current-pull-request.json"
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+            jq --exit-status --arg base "$PR_BASE" --arg head "$PR_HEAD" '
+              if .state == "open" and .base.ref == $base and .head.sha == $head
+              then {pull_request: .}
+              else error("Pull request closed or changed its base or head")
+              end
+            ' > "$current_event"
+          GITHUB_EVENT_PATH="$current_event" npm run check:pr

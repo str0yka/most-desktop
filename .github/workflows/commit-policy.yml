@@ -3,7 +3,7 @@ name: Commit policy
 on:
   push:
   pull_request:
-    branches: [main]
+    branches: [main, 'issue/*']
     types: [opened, synchronize, reopened, edited]
 
 permissions:
@@ -30,7 +30,3 @@ jobs:
 
       - name: Check commit history
         run: npm run lint:commits
-
-      - name: Check pull request
-        if: github.event_name == 'pull_request'
-        run: npm run check:pr
