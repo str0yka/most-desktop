@@ -3,14 +3,104 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"reflect"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"tunnelvpn/internal/subscription"
 )
+
+func TestRefreshSubscriptionUpdatesOnlyItsStoredProfile(t *testing.T) {
+	first := "vless://" + testUUID + "@vpn.example:443?security=tls"
+	added := "vless://" + testUUID + "@new.example:443?security=tls#Added"
+	var updates atomic.Int32
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/other":
+			fmt.Fprintln(w, "vless://"+testUUID+"@other.example:443?security=tls#Other")
+		case "/refresh":
+			switch updates.Add(1) {
+			case 1:
+				fmt.Fprintln(w, first+"#Original")
+			case 2:
+				fmt.Fprintln(w, added)
+				fmt.Fprintln(w, first+"#Renamed")
+			case 3:
+				http.Error(w, "provider unavailable", http.StatusInternalServerError)
+			default:
+				fmt.Fprintln(w, added)
+			}
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(provider.Close)
+	transport := http.DefaultTransport
+	http.DefaultTransport = provider.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+
+	app := controller{path: filepath.Join(t.TempDir(), "profiles.bin")}
+	download := func(input request) error {
+		t.Helper()
+		result, err := app.downloadSubscription(t.Context(), input)
+		if err != nil {
+			return err
+		}
+		return app.completeSubscription(<-result)
+	}
+	for _, path := range []string{"/other", "/refresh"} {
+		if err := download(request{Method: "importSubscription", Value: provider.URL + path}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	other, target := app.state.Subscriptions[0], app.state.Subscriptions[1]
+	selected := target.Servers[0].ID
+	if err := app.handle(request{Method: "selectServer", Value: selected}); err != nil {
+		t.Fatal(err)
+	}
+	refresh := request{Method: "refreshSubscription", Value: target.ID}
+	if err := download(refresh); err != nil {
+		t.Fatal(err)
+	}
+	profiles := app.state.Subscriptions
+	if len(profiles) != 2 || !reflect.DeepEqual(profiles[0], other) || profiles[1].ID != target.ID {
+		t.Fatal("refresh changed the subscriptions instead of updating the selected profile in place")
+	}
+	servers := profiles[1].Servers
+	if len(servers) != 2 || servers[0].Name != "Added" || servers[1].Name != "Renamed" ||
+		servers[1].ID != selected || app.state.SelectedID != selected {
+		t.Fatalf("refreshed servers = %+v, selected = %q", servers, app.state.SelectedID)
+	}
+
+	if err := download(refresh); err == nil {
+		t.Fatal("refresh accepted an HTTP 500 response")
+	}
+	saved, savedSelection, err := loadProfiles(app.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var restored controller
+	restored.replaceProfiles(saved, savedSelection)
+	if !reflect.DeepEqual(app.state.Subscriptions, profiles) || app.state.SelectedID != selected ||
+		!reflect.DeepEqual(restored.state.Subscriptions, profiles) || restored.state.SelectedID != selected {
+		t.Fatal("failed refresh changed visible or persisted state")
+	}
+
+	if err := download(refresh); err != nil {
+		t.Fatal(err)
+	}
+	target = app.state.Subscriptions[1]
+	if len(target.Servers) != 1 || target.Servers[0].Name != "Added" || app.state.SelectedID != target.Servers[0].ID {
+		t.Fatalf("removed selection did not fall back within the refreshed subscription: %+v", target)
+	}
+}
 
 func TestLegacyProfilesPreserveSelection(t *testing.T) {
 	first := testServer(t)
