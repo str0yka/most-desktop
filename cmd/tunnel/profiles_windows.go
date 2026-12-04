@@ -6,6 +6,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 	"unsafe"
 
@@ -18,12 +19,18 @@ type storedServer struct {
 	Config json.RawMessage `json:"config"`
 }
 
-type storedProfiles struct {
-	Servers    []storedServer `json:"servers"`
-	SelectedID string         `json:"selectedId"`
+type storedProfile struct {
+	profile
+	Servers []storedServer `json:"servers"`
 }
 
-func loadProfiles(path string) ([]subscription.Server, string, error) {
+type storedProfiles struct {
+	Subscriptions []storedProfile `json:"subscriptions"`
+	SelectedID    string          `json:"selectedId"`
+	LegacyServers []storedServer  `json:"servers,omitempty"`
+}
+
+func loadProfiles(path string) ([]profile, string, error) {
 	ciphertext, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		return nil, "", nil
@@ -40,28 +47,43 @@ func loadProfiles(path string) ([]subscription.Server, string, error) {
 	if err := json.Unmarshal(plaintext, &saved); err != nil {
 		return nil, "", err
 	}
-	servers := make([]subscription.Server, 0, len(saved.Servers))
-	selected := ""
-	for _, entry := range saved.Servers {
-		if entry.ID == "" || len(entry.Config) == 0 {
-			return nil, "", errors.New("invalid saved server")
-		}
-		entry.Server.Outbound = entry.Config
-		servers = append(servers, entry.Server)
-		if saved.SelectedID == entry.ID {
-			selected = entry.ID
-		}
+	if saved.Subscriptions == nil && len(saved.LegacyServers) > 0 {
+		legacy := profile{ID: "legacy", Name: "Imported subscription"}
+		saved.Subscriptions = []storedProfile{{profile: legacy, Servers: saved.LegacyServers}}
+		saved.SelectedID = legacy.rowID(saved.SelectedID)
 	}
-	if selected == "" && len(servers) > 0 {
-		selected = servers[0].ID
+
+	profiles := make([]profile, 0, len(saved.Subscriptions))
+	ids := make(map[string]bool, len(saved.Subscriptions))
+	for _, entry := range saved.Subscriptions {
+		if entry.ID == "" || strings.Contains(entry.ID, ":") || ids[entry.ID] || len(entry.Servers) == 0 {
+			return nil, "", errors.New("invalid saved subscription")
+		}
+		ids[entry.ID] = true
+		item := entry.profile
+		item.Servers = make([]subscription.Server, 0, len(entry.Servers))
+		serverIDs := make(map[string]bool, len(entry.Servers))
+		for _, server := range entry.Servers {
+			if server.ID == "" || serverIDs[server.ID] || len(server.Config) == 0 {
+				return nil, "", errors.New("invalid saved server")
+			}
+			serverIDs[server.ID] = true
+			server.Server.Outbound = server.Config
+			item.Servers = append(item.Servers, server.Server)
+		}
+		profiles = append(profiles, item)
 	}
-	return servers, selected, nil
+	return profiles, preferredServer(profiles, saved.SelectedID), nil
 }
 
-func saveProfiles(path string, servers []subscription.Server, selected string) error {
-	saved := storedProfiles{SelectedID: selected, Servers: make([]storedServer, 0, len(servers))}
-	for _, server := range servers {
-		saved.Servers = append(saved.Servers, storedServer{Server: server, Config: server.Outbound})
+func saveProfiles(path string, profiles []profile, selected string) error {
+	saved := storedProfiles{SelectedID: selected, Subscriptions: make([]storedProfile, 0, len(profiles))}
+	for _, item := range profiles {
+		entry := storedProfile{profile: item, Servers: make([]storedServer, 0, len(item.Servers))}
+		for _, server := range item.Servers {
+			entry.Servers = append(entry.Servers, storedServer{Server: server, Config: server.Outbound})
+		}
+		saved.Subscriptions = append(saved.Subscriptions, entry)
 	}
 	plaintext, err := json.Marshal(saved)
 	if err != nil {

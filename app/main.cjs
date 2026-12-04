@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, protocol } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, protocol } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const { readFile } = require('node:fs/promises');
 const { dirname, join } = require('node:path');
@@ -22,7 +22,10 @@ const assets = new Map([
   ['tunnel://app/prototype/author-logo.svg', ['prototype/author-logo.svg', 'image/svg+xml']],
   ['tunnel://app/prototype/fonts/inter.ttf', ['prototype/fonts/inter.ttf', 'font/ttf']],
 ]);
-const methods = new Set(['getState', 'importSubscription', 'selectServer', 'connect', 'disconnect', 'checkLatency']);
+const methodsWithoutValue = new Set(['getState', 'connect', 'disconnect', 'checkAllLatency']);
+const methodsWithValue = new Set([
+  'importSubscription', 'refreshSubscription', 'removeSubscription', 'copySubscriptionURL', 'selectServer', 'switchServer', 'checkLatency',
+]);
 let window;
 let worker;
 let quitting = false;
@@ -53,14 +56,14 @@ class Worker {
     this.pending = new Map();
     this.requestId = 0;
     this.revision = 0;
-    this.state = { status: 'disconnected', servers: [], selectedId: '' };
+    this.state = { status: 'disconnected', subscriptions: [], selectedId: '' };
     this.unavailable = false;
     this.ended = new Promise((resolve) => this.child.once('close', resolve));
 
     const fail = () => {
       if (this.unavailable || quitting) return;
       this.unavailable = true;
-      for (const complete of this.pending.values()) complete({ error: workerError });
+      for (const { resolve } of this.pending.values()) resolve({ error: workerError });
       this.pending.clear();
       this.state = {
         ...this.state,
@@ -83,6 +86,12 @@ class Worker {
         fail();
         return;
       }
+      const pending = this.pending.get(message.id);
+      if (pending?.method === 'getSubscriptionURL') {
+        this.pending.delete(message.id);
+        pending.resolve({ subscriptionURL: message.subscriptionURL, error: message.error });
+        return;
+      }
       let snapshot;
       if (message.state) {
         this.state = message.state;
@@ -91,19 +100,19 @@ class Worker {
       } else if (message.latencyUpdate) {
         onState({ revision: ++this.revision, latencyUpdate: message.latencyUpdate });
       }
-      if (message.id) {
-        this.pending.get(message.id)?.({ snapshot, error: message.error });
+      if (pending) {
+        pending.resolve({ snapshot, error: message.error });
         this.pending.delete(message.id);
       }
     });
   }
 
-  request(method, value) {
+  request(method, value, options) {
     if (this.unavailable || quitting) return Promise.resolve({ error: workerError });
     const id = ++this.requestId;
     return new Promise((resolve) => {
-      this.pending.set(id, resolve);
-      this.child.stdin.write(`${JSON.stringify({ id, method, value })}\n`);
+      this.pending.set(id, { method, resolve });
+      this.child.stdin.write(`${JSON.stringify({ id, method, value, ...options })}\n`);
     });
   }
 
@@ -115,6 +124,20 @@ class Worker {
     } finally {
       clearTimeout(timeout);
     }
+  }
+}
+
+async function copySubscriptionURL(id) {
+  const { subscriptionURL, error } = await worker.request('getSubscriptionURL', id);
+  if (error) return { error };
+  if (typeof subscriptionURL !== 'string' || !subscriptionURL) {
+    return { error: 'The subscription URL is unavailable.' };
+  }
+  try {
+    await clipboard.writeText(subscriptionURL);
+    return {};
+  } catch {
+    return { error: 'Could not copy the subscription URL.' };
   }
 }
 
@@ -188,15 +211,26 @@ if (launch === 'relaunched') {
   app.whenReady().then(() => {
     protocol.handle('tunnel', serveAsset);
     worker = new Worker((snapshot) => window?.webContents.send('vpn:state', snapshot));
-    ipcMain.handle('vpn:request', (event, method, value) => {
+    ipcMain.handle('vpn:request', (event, method, value, detail) => {
+      const needsValue = methodsWithValue.has(method);
       if (event.sender !== window?.webContents || event.senderFrame?.url !== windowURL ||
-          !methods.has(method) || (method === 'checkLatency' && value !== undefined)) {
+          (!needsValue && !methodsWithoutValue.has(method))) {
         return { error: 'Unknown VPN command.' };
       }
-      if (value !== undefined && (typeof value !== 'string' || value.length > 8192)) {
+      if (needsValue ? typeof value !== 'string' || value.length > 8192 : value !== undefined) {
         return { error: 'Check the subscription URL or choose a server from the list.' };
       }
-      return worker.request(method, value);
+      if (detail === undefined) {
+        if (method === 'copySubscriptionURL') return copySubscriptionURL(value);
+        return worker.request(method, value);
+      }
+      if (method === 'refreshSubscription' && typeof detail === 'string' && detail.length <= 8192) {
+        return worker.request(method, value, { url: detail });
+      }
+      if (method === 'removeSubscription' && typeof detail === 'boolean') {
+        return worker.request(method, value, { allowDisconnect: detail });
+      }
+      return { error: 'Check the subscription action and try again.' };
     });
     showWindow();
   });

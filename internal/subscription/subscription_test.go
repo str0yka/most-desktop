@@ -134,15 +134,70 @@ func TestFetchSubscription(t *testing.T) {
 	defer server.Close()
 	transport := server.Client().Transport
 
-	servers, err := fetch(context.Background(), server.URL+"/redirect?token=secret", transport)
-	if err != nil || len(servers) != 1 || servers[0].Host != "edge.example" {
+	profile, err := fetch(context.Background(), server.URL+"/redirect?token=secret", transport)
+	if err != nil || len(profile.Servers) != 1 || profile.Servers[0].Host != "edge.example" {
 		t.Fatalf("valid subscription failed: %v", err)
 	}
 	for _, path := range []string{"/expired", "/oversize", "/downgrade"} {
-		servers, err := fetch(context.Background(), server.URL+path+"?token=secret", transport)
-		if err == nil || len(servers) != 0 || strings.Contains(err.Error(), "secret") {
+		profile, err := fetch(context.Background(), server.URL+path+"?token=secret", transport)
+		if err == nil || len(profile.Servers) != 0 || strings.Contains(err.Error(), "secret") {
 			t.Errorf("expected safe download error for %s, got %v", path, err)
 		}
+	}
+}
+
+func TestFetchSubscriptionProviderMetadata(t *testing.T) {
+	for _, test := range []struct {
+		name        string
+		titleHeader string
+		textHeader  string
+		body        string
+		wantName    string
+		wantText    string
+	}{
+		{
+			name:        "headers override body values",
+			titleHeader: "Provider name",
+			textHeader:  "base64:0J/RgNC40LLQtdGC",
+			body:        "#profile-title: Body name\n#announce: Body notice\n" + tlsLink,
+			wantName:    "Provider name",
+			wantText:    "Привет",
+		},
+		{
+			name:        "plain body with a malformed header",
+			titleHeader: "base64:!",
+			body:        "\ufeff#profile-title: Body name\r\n#announce: Notice: hello\r\n" + tlsLink,
+			wantName:    "Body name",
+			wantText:    "Notice: hello",
+		},
+		{
+			name: "metadata inside and alongside an encoded list",
+			body: "#profile-title: Outer name\n" + base64.RawStdEncoding.EncodeToString([]byte(
+				"#profile-title: Inner name\n#announce: Inner notice\n"+tlsLink)),
+			wantName: "Outer name",
+			wantText: "Inner notice",
+		},
+		{
+			name:     "invalid metadata falls back to the source hostname",
+			body:     "#profile-title: base64:/w==\n#announce: base64:!\n" + tlsLink,
+			wantName: "127.0.0.1",
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Profile-Title", test.titleHeader)
+				w.Header().Set("Announce", test.textHeader)
+				fmt.Fprintln(w, test.body)
+			}))
+			defer server.Close()
+			profile, err := fetch(context.Background(), server.URL+"/feed?token=secret", server.Client().Transport)
+			if err != nil || len(profile.Servers) != 1 {
+				t.Fatalf("valid subscription failed: %v", err)
+			}
+			if profile.Name != test.wantName || profile.Description != test.wantText {
+				t.Errorf("profile name %q and announcement %q, want %q and %q", profile.Name, profile.Description, test.wantName, test.wantText)
+			}
+		})
 	}
 }
 

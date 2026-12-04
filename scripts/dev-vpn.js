@@ -1,0 +1,159 @@
+"use strict";
+
+(() => {
+  const fixtures = [
+    {
+      server: { id: 'de', name: '🇩🇪 Germany', protocol: 'vless', transport: 'raw', security: 'tls' },
+      latency: { status: 'success', milliseconds: 42 },
+    },
+    {
+      server: { id: 'nl', name: '🇳🇱 Netherlands', protocol: 'vless', transport: 'ws', security: 'tls' },
+      latency: { status: 'success', milliseconds: 287 },
+    },
+    {
+      server: { id: 'se', name: '🇸🇪 Sweden', protocol: 'vless', transport: 'grpc', security: 'reality' },
+      latency: { status: 'unavailable' },
+    },
+  ];
+  function makeSubscription(id, name, description) {
+    return {
+      id,
+      name,
+      description,
+      servers: fixtures.map(({ server }) => ({ ...server, id: `${id}:${server.id}` })),
+    };
+  }
+
+  const sample = makeSubscription('demo', 'Most demo', 'Sample servers for the browser preview.');
+  const sources = new Map([[sample.id, 'https://most.example/subscription']]);
+  const subscribers = new Set();
+  let state = { status: 'disconnected', subscriptions: [sample], selectedId: sample.servers[0].id };
+  let nextSubscriptionId = 0;
+  let revision = 0;
+  let connectionTimer;
+  let latencyTimer;
+
+  function snapshot() {
+    return { revision, state };
+  }
+
+  function update(changes) {
+    state = { ...state, ...changes };
+    revision++;
+    return snapshot();
+  }
+
+  function notify(snapshot) {
+    for (const callback of subscribers) callback(snapshot);
+  }
+
+  function transition([status, ...remaining], changes = {}) {
+    clearTimeout(connectionTimer);
+    if (remaining.length) {
+      connectionTimer = setTimeout(() => notify(transition(remaining)), 500);
+    }
+
+    const connectedAt = status === 'connected' ? new Date().toISOString() : undefined;
+    return update({ ...changes, status, connectedAt });
+  }
+
+  function runLatency(subscriptionId) {
+    const subscriptionsInScope = () => subscriptionId
+      ? state.subscriptions.filter(({ id }) => id === subscriptionId)
+      : state.subscriptions;
+    const subscriptions = subscriptionsInScope();
+    if (!subscriptions.length) throw new Error('There are no servers to check.');
+    if (state.latency?.running) {
+      if (state.latency.subscriptionId === subscriptionId) return snapshot();
+      throw new Error('Wait for the current ping check to finish.');
+    }
+
+    const results = { ...state.latency?.results };
+    for (const { servers } of subscriptions) {
+      for (const server of servers) delete results[server.id];
+    }
+    const resultsForServers = (resultForIndex) => Object.fromEntries(subscriptionsInScope().flatMap(({ servers }) =>
+      servers.map(({ id }, index) => [id, resultForIndex(index)])));
+    latencyTimer = setTimeout(() => {
+      const checking = resultsForServers(() => ({ status: 'checking' }));
+      notify(update({ latency: { ...state.latency, results: { ...state.latency.results, ...checking } } }));
+      latencyTimer = setTimeout(() => {
+        const checked = resultsForServers((index) => fixtures[index].latency);
+        notify(update({ latency: { running: false, results: { ...state.latency.results, ...checked } } }));
+      }, 600);
+    }, 80);
+    return update({ latency: { running: true, subscriptionId, results } });
+  }
+
+  window.vpn = {
+    async getState() {
+      return snapshot();
+    },
+    async importSubscription(url) {
+      if ([...sources.values()].includes(url)) throw new Error('This subscription is already added.');
+      const id = `demo-${++nextSubscriptionId}`;
+      const subscription = makeSubscription(id, new URL(url).hostname, 'Sample servers for this subscription.');
+      sources.set(id, url);
+      return update({
+        subscriptions: [...state.subscriptions, subscription],
+        selectedId: state.selectedId || subscription.servers[0].id,
+      });
+    },
+    async refreshSubscription(id, url) {
+      const subscription = state.subscriptions.find((entry) => entry.id === id);
+      if (!subscription) throw new Error('This subscription is no longer available.');
+      if (url) sources.set(id, url);
+      return update({ subscriptions: [...state.subscriptions] });
+    },
+    async copySubscriptionURL(id) {
+      const url = sources.get(id);
+      if (!url) throw new Error('This subscription has no saved URL.');
+      await navigator.clipboard.writeText(url);
+    },
+    async removeSubscription(id, allowDisconnect) {
+      const subscription = state.subscriptions.find((entry) => entry.id === id);
+      if (!subscription) throw new Error('This subscription is no longer available.');
+      const removesSelection = subscription.servers.some(({ id: serverId }) => serverId === state.selectedId);
+      const removesConnection = removesSelection && state.status === 'connected';
+      if (removesConnection && !allowDisconnect) throw new Error('Confirm disconnecting the VPN before deleting.');
+
+      if (state.latency?.subscriptionId === id) clearTimeout(latencyTimer);
+      const latency = state.latency && {
+        ...state.latency,
+        running: state.latency.running && state.latency.subscriptionId !== id,
+        results: Object.fromEntries(Object.entries(state.latency.results)
+          .filter(([serverId]) => !serverId.startsWith(`${id}:`))),
+      };
+      const subscriptions = state.subscriptions.filter((entry) => entry.id !== id);
+      const changes = {
+        subscriptions,
+        selectedId: removesSelection ? subscriptions[0]?.servers[0].id ?? '' : state.selectedId,
+        latency,
+      };
+      sources.delete(id);
+      return removesConnection ? transition(['disconnecting', 'disconnected'], changes) : update(changes);
+    },
+    async selectServer(selectedId) {
+      return update({ selectedId });
+    },
+    async switchServer(selectedId) {
+      return transition(['stoppingForSwitch', 'connectingForSwitch', 'connected'], { selectedId });
+    },
+    async connect() {
+      return transition(['connecting', 'connected']);
+    },
+    async disconnect() {
+      return transition(['disconnecting', 'disconnected']);
+    },
+    async checkLatency(id) {
+      return runLatency(id);
+    },
+    async checkAllLatency() {
+      return runLatency();
+    },
+    onState(callback) {
+      subscribers.add(callback);
+      return () => subscribers.delete(callback);
+    },
+  };
+})();

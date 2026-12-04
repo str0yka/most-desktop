@@ -8,6 +8,7 @@
     "prepare": "node scripts/install-hooks.mjs",
     "build": "node scripts/build.cjs",
     "start": "electron .",
+    "dev": "node scripts/dev.cjs",
     "lint:commits": "node scripts/lint-commits.mjs",
     "check:pr": "node scripts/check-pull-request.mjs"
   },

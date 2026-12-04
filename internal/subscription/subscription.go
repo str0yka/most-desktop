@@ -1,6 +1,7 @@
 package subscription
 
 import (
+	"cmp"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -11,6 +12,7 @@ import (
 	"net/url"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 const (
@@ -29,23 +31,29 @@ type Server struct {
 	Outbound json.RawMessage `json:"-"`
 }
 
-func Fetch(ctx context.Context, address string) ([]Server, error) {
+type Profile struct {
+	Name        string
+	Description string
+	Servers     []Server
+}
+
+func Fetch(ctx context.Context, address string) (Profile, error) {
 	return fetch(ctx, address, http.DefaultTransport)
 }
 
-func fetch(ctx context.Context, address string, transport http.RoundTripper) ([]Server, error) {
+func fetch(ctx context.Context, address string, transport http.RoundTripper) (Profile, error) {
 	address = strings.TrimSpace(address)
 	if strings.HasPrefix(strings.ToLower(address), "happ://crypto") {
-		return nil, errors.New("Ask your provider for a standard HTTPS link to import an encrypted Happ subscription.")
+		return Profile{}, errors.New("Ask your provider for a standard HTTPS link to import an encrypted Happ subscription.")
 	}
 	location, err := url.Parse(address)
 	if len(address) > maxURLBytes || err != nil || !isHTTPS(location) {
-		return nil, errors.New("Paste a standard HTTPS subscription link.")
+		return Profile{}, errors.New("Paste a standard HTTPS subscription link.")
 	}
 
 	request, err := http.NewRequestWithContext(ctx, http.MethodGet, location.String(), nil)
 	if err != nil {
-		return nil, errors.New("Couldn't open the subscription link.")
+		return Profile{}, errors.New("Couldn't open the subscription link.")
 	}
 	request.Header.Set("Accept", "text/plain, */*;q=0.5")
 
@@ -62,20 +70,26 @@ func fetch(ctx context.Context, address string, transport http.RoundTripper) ([]
 	}
 	response, err := client.Do(request)
 	if err != nil {
-		return nil, downloadError(err)
+		return Profile{}, downloadError(err)
 	}
 	defer response.Body.Close()
 	if response.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("The subscription server returned HTTP %d.", response.StatusCode)
+		return Profile{}, fmt.Errorf("The subscription server returned HTTP %d.", response.StatusCode)
 	}
 	if response.ContentLength > maxResponseBytes {
-		return nil, errors.New("The subscription server's response is too large.")
+		return Profile{}, errors.New("The subscription server's response is too large.")
 	}
 	body, err := io.ReadAll(io.LimitReader(response.Body, maxResponseBytes+1))
 	if err != nil {
-		return nil, downloadError(err)
+		return Profile{}, downloadError(err)
 	}
-	return Parse(body)
+	profile, err := parseProfile(body)
+	if err != nil {
+		return Profile{}, err
+	}
+	profile.Name = cmp.Or(providerText(response.Header.Get("Profile-Title")), profile.Name, location.Hostname())
+	profile.Description = cmp.Or(providerText(response.Header.Get("Announce")), profile.Description)
+	return profile, nil
 }
 
 func isHTTPS(location *url.URL) bool {
@@ -95,43 +109,94 @@ func downloadError(err error) error {
 }
 
 func Parse(content []byte) ([]Server, error) {
-	if len(content) > maxResponseBytes {
-		return nil, errors.New("The subscription server's response is too large.")
-	}
-
-	text := strings.TrimPrefix(strings.TrimSpace(string(content)), "\ufeff")
-	if servers := parseLines(text); len(servers) > 0 {
-		return servers, nil
-	}
-
-	encoded := strings.Join(strings.Fields(text), "")
-	for _, encoding := range []*base64.Encoding{
-		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
-	} {
-		decoded, err := encoding.DecodeString(encoded)
-		if err == nil {
-			if servers := parseLines(string(decoded)); len(servers) > 0 {
-				return servers, nil
-			}
-			break
-		}
-	}
-	return nil, errNoServers
+	profile, err := parseProfile(content)
+	return profile.Servers, err
 }
 
-func parseLines(text string) []Server {
-	text = strings.TrimPrefix(strings.TrimSpace(text), "\ufeff")
-	var servers []Server
+func parseProfile(content []byte) (Profile, error) {
+	if len(content) > maxResponseBytes {
+		return Profile{}, errors.New("The subscription server's response is too large.")
+	}
+
+	text := trimProfileText(string(content))
+	profile := parseLines(text)
+	if len(profile.Servers) > 0 {
+		return profile, nil
+	}
+
+	var encoded strings.Builder
+	for line := range strings.SplitSeq(text, "\n") {
+		if strings.HasPrefix(strings.TrimSpace(line), "#") {
+			continue
+		}
+		for field := range strings.FieldsSeq(line) {
+			encoded.WriteString(field)
+		}
+	}
+	decoded, ok := decodeBase64(encoded.String())
+	if !ok {
+		return Profile{}, errNoServers
+	}
+	inner := parseLines(trimProfileText(string(decoded)))
+	if len(inner.Servers) == 0 {
+		return Profile{}, errNoServers
+	}
+	inner.Name = cmp.Or(profile.Name, inner.Name)
+	inner.Description = cmp.Or(profile.Description, inner.Description)
+	return inner, nil
+}
+
+func trimProfileText(text string) string {
+	return strings.TrimPrefix(strings.TrimSpace(text), "\ufeff")
+}
+
+func parseLines(text string) Profile {
+	var profile Profile
 	seen := make(map[string]bool)
-	for text != "" {
-		var line string
-		line, text, _ = strings.Cut(text, "\n")
-		server, ok := parseVLESS(strings.TrimSpace(line))
+	for line := range strings.SplitSeq(text, "\n") {
+		line = strings.TrimSpace(line)
+		if comment, ok := strings.CutPrefix(line, "#"); ok {
+			key, value, _ := strings.Cut(comment, ":")
+			switch strings.ToLower(strings.TrimSpace(key)) {
+			case "profile-title":
+				profile.Name = cmp.Or(profile.Name, providerText(value))
+			case "announce":
+				profile.Description = cmp.Or(profile.Description, providerText(value))
+			}
+			continue
+		}
+		server, ok := parseVLESS(line)
 		if !ok || seen[server.ID] {
 			continue
 		}
 		seen[server.ID] = true
-		servers = append(servers, server)
+		profile.Servers = append(profile.Servers, server)
 	}
-	return servers
+	return profile
+}
+
+func providerText(value string) string {
+	value = strings.TrimSpace(value)
+	if encoded, ok := strings.CutPrefix(value, "base64:"); ok {
+		decoded, valid := decodeBase64(encoded)
+		if !valid {
+			return ""
+		}
+		value = strings.TrimSpace(string(decoded))
+	}
+	if !utf8.ValidString(value) {
+		return ""
+	}
+	return value
+}
+
+func decodeBase64(encoded string) ([]byte, bool) {
+	for _, encoding := range []*base64.Encoding{
+		base64.StdEncoding, base64.RawStdEncoding, base64.URLEncoding, base64.RawURLEncoding,
+	} {
+		if decoded, err := encoding.DecodeString(encoded); err == nil {
+			return decoded, true
+		}
+	}
+	return nil, false
 }

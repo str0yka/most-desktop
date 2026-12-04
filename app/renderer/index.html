@@ -17,21 +17,10 @@
   </head>
   <body data-layout="glass" data-accent="pink">
     <header class="window-titlebar">
-      <img class="next-wordmark" src="prototype/most-logo.svg" alt="">
-      <div class="window-accents" role="group" aria-label="Accent color">
-        <button class="window-accent" type="button" data-accent="pink" aria-label="Fuchsia" title="Fuchsia" aria-pressed="true"></button>
-        <button class="window-accent" type="button" data-accent="blue" aria-label="Blue" title="Blue" aria-pressed="false"></button>
-        <button class="window-accent" type="button" data-accent="green" aria-label="Green" title="Green" aria-pressed="false"></button>
-      </div>
+      <img class="next-wordmark" src="prototype/most-logo.svg" alt="Most">
     </header>
     <div class="app-frame">
       <main id="app" class="prototype-app variant-d most-app" data-status="off" data-connection-status="loading">
-        <div class="next-top">
-          <header class="next-header">
-            <h1 class="next-brand"><img class="next-wordmark" src="prototype/most-logo.svg" alt="Most"></h1>
-          </header>
-        </div>
-
         <section id="connection" class="next-connection" aria-label="VPN connection" tabindex="-1">
           <canvas class="next-ascii" aria-hidden="true"></canvas>
           <button id="connection-button" class="next-power" type="button" aria-label="Connect VPN" disabled>
@@ -57,40 +46,35 @@
           <p id="connection-error" class="app-error connection-error" role="alert" hidden></p>
         </section>
 
-        <section class="next-bottom" aria-labelledby="servers-title">
-          <div class="next-servers-panel">
-            <div class="next-servers-heading">
-              <div class="next-servers-caption">
-                <h2 id="servers-title">Servers</h2>
-                <p id="server-detail">Loading servers…</p>
-                <span id="latency-announcement" class="next-status-announcement" role="status"></span>
-              </div>
-              <div class="next-server-actions">
-                <button id="check-latency" class="next-speedometer" type="button" aria-label="Check latency"
-                  title="Check latency" disabled>
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
-                    <path d="m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0"/>
-                  </svg>
-                </button>
-                <button id="subscription-trigger" class="next-subscription" type="button" aria-label="Add subscription"
-                  aria-controls="inline-import" aria-expanded="false" disabled>
-                  <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
-                    stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false">
-                    <path d="M12 5v14M5 12h14"/>
-                  </svg>
-                  <span id="subscription-label" class="next-subscription-label">Add subscription</span>
-                </button>
-              </div>
+        <section class="subscriptions-panel" aria-labelledby="subscriptions-title">
+          <header class="subscriptions-heading">
+            <h1 id="subscriptions-title" aria-label="Subscriptions">
+              <img class="subscriptions-wordmark" src="prototype/most-logo.svg" alt="Most">
+            </h1>
+            <div class="subscription-actions">
+              <button id="check-all-latency" class="subscription-control" type="button" data-pulse
+                aria-label="Check ping for all servers" title="Check ping for all servers" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false">
+                  <path d="m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0"/>
+                </svg>
+              </button>
+              <button id="subscription-trigger" class="subscription-control" type="button"
+                aria-label="Add subscription" title="Add subscription"
+                aria-controls="inline-import" aria-expanded="false" disabled>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false">
+                  <path d="M12 5v14M5 12h14"/>
+                </svg>
+              </button>
             </div>
+          </header>
 
-            <section id="inline-import" class="next-import-panel" aria-labelledby="import-title"
-              data-open="false" inert>
+          <div class="subscriptions-scroll" role="region" aria-labelledby="subscriptions-title" tabindex="0">
+            <section id="inline-import" class="next-import-panel" aria-labelledby="import-title" data-open="false" inert>
               <div class="next-import-clip">
                 <form id="import-form" novalidate>
-                  <div class="import-heading">
-                    <h2 id="import-title">Add subscription</h2>
-                  </div>
+                  <h2 id="import-title">Add subscription</h2>
                   <label for="subscription">VPN provider URL</label>
                   <input id="subscription" type="password" inputmode="url" autocomplete="off" autocapitalize="none"
                     spellcheck="false" placeholder="https://" aria-describedby="subscription-error" required disabled>
@@ -99,17 +83,24 @@
                 </form>
               </div>
             </section>
+            <p id="subscription-empty" role="status">Loading subscriptions…</p>
             <p id="server-error" class="app-error server-error" role="alert" hidden></p>
+            <span id="latency-announcement" class="next-status-announcement" role="status"></span>
+            <div id="subscription-list"></div>
           </div>
-
-          <div id="server-panel" class="next-servers" hidden>
-            <div class="next-server-scroll" role="region" aria-labelledby="servers-title" tabindex="0">
-              <fieldset id="server-choices" aria-labelledby="servers-title" aria-describedby="server-detail">
-                <ul id="server-list" class="next-server-list" role="list"></ul>
-              </fieldset>
-            </div>
-          </div>
+          <p class="copy-feedback" data-copy-status role="status" aria-atomic="true"></p>
         </section>
+
+        <dialog id="delete-confirmation" aria-labelledby="delete-title" aria-describedby="delete-description">
+          <form method="dialog">
+            <h2 id="delete-title">Delete subscription?</h2>
+            <p id="delete-description"></p>
+            <div class="delete-actions">
+              <button value="cancel" autofocus>Cancel</button>
+              <button id="confirm-delete" value="delete">Delete subscription</button>
+            </div>
+          </form>
+        </dialog>
 
         <footer class="next-footer" hidden>
           <a class="next-author-link" href="https://github.com/stroykov" target="_blank" rel="noopener noreferrer">
@@ -120,6 +111,62 @@
         </footer>
       </main>
     </div>
+
+    <template id="subscription-card">
+      <article class="subscription-card">
+        <header class="subscription-card-heading">
+          <h2 class="subscription-name" tabindex="-1"></h2>
+          <div class="subscription-actions">
+            <button class="subscription-control check-latency" type="button" data-pulse aria-label="Check ping" title="Check ping">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.7" stroke-linecap="round" aria-hidden="true" focusable="false">
+                <path d="m12 14 4-4M3.34 19a10 10 0 1 1 17.32 0"/>
+              </svg>
+            </button>
+            <button class="subscription-control refresh-subscription" type="button"
+              aria-label="Refresh subscription" title="Refresh subscription">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                <path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/>
+                <path d="M21 3v5h-5"/>
+                <path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/>
+                <path d="M8 16H3v5"/>
+              </svg>
+            </button>
+            <button class="subscription-control subscription-more" type="button"
+              aria-label="Subscription options" title="Subscription options" aria-haspopup="menu">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true" focusable="false">
+                <circle cx="5" cy="12" r="1.7"/><circle cx="12" cy="12" r="1.7"/><circle cx="19" cy="12" r="1.7"/>
+              </svg>
+            </button>
+            <div class="subscription-menu" role="menu" aria-label="Subscription options" popover>
+              <button class="copy-subscription" type="button" role="menuitem" tabindex="-1" autofocus>
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                  <rect width="14" height="14" x="8" y="8" rx="2" ry="2"/>
+                  <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"/>
+                </svg>
+                Copy URL
+              </button>
+              <button class="remove-subscription" type="button" role="menuitem" tabindex="-1">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                  stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                  <path d="M10 11v6"/>
+                  <path d="M14 11v6"/>
+                  <path d="M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6"/>
+                  <path d="M3 6h18"/>
+                  <path d="M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2"/>
+                </svg>
+                Delete subscription
+              </button>
+            </div>
+          </div>
+        </header>
+        <p class="subscription-description" hidden></p>
+        <p class="app-error subscription-error" role="alert" hidden></p>
+        <ul class="next-server-list" role="list"></ul>
+      </article>
+    </template>
 
     <template id="server-row">
       <li>

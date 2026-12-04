@@ -2,7 +2,6 @@ package main
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"io"
 	"maps"
@@ -47,45 +46,56 @@ func TestProfilesPersistWithoutExposingCredentials(t *testing.T) {
 	second.ID = "second"
 	second.Name = second.Host
 	path := filepath.Join(t.TempDir(), "profiles.bin")
-	if err := saveProfiles(path, []subscription.Server{first}, first.ID); err != nil {
+	one := profile{ID: "one", URL: "https://provider.example/private-token", Name: "Provider", Servers: []subscription.Server{first}}
+	two := profile{ID: "two", URL: "https://other.example/private-token", Name: "Other", Description: "Provider announcement", Servers: []subscription.Server{second}}
+	firstID, secondID := one.rowID(first.ID), two.rowID(second.ID)
+	if err := saveProfiles(path, []profile{one}, firstID); err != nil {
 		t.Fatal(err)
 	}
-	if err := saveProfiles(path, []subscription.Server{first, second}, second.ID); err != nil {
+	if err := saveProfiles(path, []profile{one, two}, secondID); err != nil {
 		t.Fatal(err)
 	}
 	stored, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bytes.Contains(stored, []byte(testUUID)) {
-		t.Fatal("profile contains the plaintext VLESS credential")
+	if bytes.Contains(stored, []byte(testUUID)) || bytes.Contains(stored, []byte("private-token")) {
+		t.Fatal("profiles contain plaintext credentials")
 	}
-	servers, selected, err := loadProfiles(path)
-	if err != nil || len(servers) != 2 || selected != second.ID || !bytes.Equal(servers[0].Outbound, first.Outbound) {
-		t.Fatalf("restored profile: count = %d, selected = %q, err = %v", len(servers), selected, err)
+	profiles, selected, err := loadProfiles(path)
+	if err != nil || len(profiles) != 2 || selected != secondID || !bytes.Equal(profiles[0].Servers[0].Outbound, first.Outbound) ||
+		profiles[0].URL != one.URL || profiles[1].Name != two.Name || profiles[1].Description != two.Description {
+		t.Fatalf("restored profiles: count = %d, selected = %q, err = %v", len(profiles), selected, err)
 	}
 	app := controller{state: snapshot{Status: disconnected}}
-	app.replaceProfiles(servers, selected)
+	app.replaceProfiles(profiles, selected)
 	serialized, err := json.Marshal(message{State: &app.state})
 	if err != nil {
 		t.Fatal(err)
 	}
+	if bytes.Contains(serialized, []byte(testUUID)) || bytes.Contains(serialized, []byte("private-token")) {
+		t.Fatal("IPC state contains subscription credentials")
+	}
 	var reply struct {
 		State struct {
-			Servers    []map[string]string `json:"servers"`
-			SelectedID string              `json:"selectedId"`
+			Subscriptions []struct {
+				Servers []map[string]string `json:"servers"`
+			} `json:"subscriptions"`
+			SelectedID string `json:"selectedId"`
 		} `json:"state"`
 	}
 	if err := json.Unmarshal(serialized, &reply); err != nil {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"id": first.ID, "name": "Test", "protocol": "vless", "transport": "raw", "security": "tls",
+		"id": firstID, "name": "Test", "protocol": "vless", "transport": "raw", "security": "tls",
 	}
-	if len(reply.State.Servers) != 2 || !maps.Equal(reply.State.Servers[0], want) || reply.State.SelectedID != second.ID {
+	subscriptions := reply.State.Subscriptions
+	if len(subscriptions) != 2 || len(subscriptions[0].Servers) != 1 || len(subscriptions[1].Servers) != 1 ||
+		!maps.Equal(subscriptions[0].Servers[0], want) || reply.State.SelectedID != secondID {
 		t.Fatal("IPC state must contain the selected ID and only public server fields")
 	}
-	if reply.State.Servers[1]["name"] != "" {
+	if subscriptions[1].Servers[0]["name"] != "" {
 		t.Fatal("IPC state must not show the fallback hostname as the server name")
 	}
 }
@@ -143,7 +153,7 @@ func TestConnectionTimestampFollowsEngineState(t *testing.T) {
 	app.setStatus(connecting, "")
 	app.update(engineEvent{ready: true})
 	check(connected)
-	if err := app.handle(context.Background(), request{Method: "disconnect"}); err != nil {
+	if err := app.handle(request{Method: "disconnect"}); err != nil {
 		t.Fatal(err)
 	}
 	check(disconnecting)
