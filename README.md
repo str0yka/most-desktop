@@ -4,7 +4,7 @@ Most is a VPN client for Windows x64. Import a VLESS subscription from your prov
 
 ## Subscription compatibility
 
-Most accepts HTTPS subscriptions containing a list of `vless://` links in plain text or Base64. It supports VLESS with TLS or REALITY over RAW (TCP), WebSocket, gRPC, and XHTTP.
+Most accepts HTTPS subscriptions containing a list of `vless://` links in plain text or Base64. TLS works with RAW (TCP), WebSocket, gRPC, and XHTTP. REALITY works with RAW (TCP), gRPC, and XHTTP.
 
 If your provider gave you a `happ://crypto…` link, ask for a standard HTTPS subscription URL.
 
