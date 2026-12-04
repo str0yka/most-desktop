@@ -23,22 +23,23 @@ function compareVersions(left, right) {
   return 0;
 }
 
-export function precedingRelease(releases, version) {
+export async function precedingRelease(github, version) {
   if (!versionPattern.test(version)) throw new Error('Expected a stable release version.');
-  const published = releases.filter((release) =>
+  const published = (await github.releases()).filter((release) =>
     typeof release.tag_name === 'string' && release.tag_name.startsWith('v') &&
-    versionPattern.test(release.tag_name.slice(1)) && !release.upcoming_release);
+    versionPattern.test(release.tag_name.slice(1)) && !release.draft && !release.prerelease);
   if (published.some((release) => compareVersions(release.tag_name.slice(1), version) > 0)) {
-    throw new Error(`GitLab already has a release newer than v${version}.`);
+    throw new Error(`GitHub already has a release newer than v${version}.`);
   }
   const previous = published
     .filter((release) => release.tag_name !== `v${version}`)
     .sort((left, right) => compareVersions(right.tag_name.slice(1), left.tag_name.slice(1)))[0];
   if (!previous) return null;
-  if (!shaPattern.test(previous.commit?.id)) {
-    throw new Error(`GitLab release ${previous.tag_name} did not identify its commit.`);
+  const sha = await github.tagCommit(previous.tag_name);
+  if (!shaPattern.test(sha)) {
+    throw new Error(`GitHub release ${previous.tag_name} did not identify its commit.`);
   }
-  return { tag: previous.tag_name, sha: previous.commit.id };
+  return { tag: previous.tag_name, sha };
 }
 
 export function firstParentHistory(sha, cwd) {
@@ -144,8 +145,8 @@ export function renderReleaseNotes(version, notes) {
   return `${lines.join('\n')}\n`;
 }
 
-export async function releaseNotes({ sha, version, gitLab, cwd, repository, githubToken }) {
-  const previous = precedingRelease(await gitLab.releases(), version);
+export async function releaseNotes({ sha, version, github, cwd, repository, githubToken }) {
+  const previous = await precedingRelease(github, version);
   const history = firstParentHistory(sha, cwd);
   const parserIntroductions = git([
     'log', '--first-parent', '--diff-filter=A', '--format=%H', sha, '--', 'scripts/whats-new.mjs',

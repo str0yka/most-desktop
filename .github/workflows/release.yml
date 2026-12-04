@@ -1,4 +1,4 @@
-name: Publish Most to GitLab
+name: Release Most on GitHub
 
 on:
   workflow_dispatch:
@@ -16,10 +16,6 @@ on:
 permissions:
   contents: read
   pull-requests: read
-
-env:
-  GITLAB_ORIGIN: ${{ vars.GITLAB_ORIGIN }}
-  GITLAB_PROJECT_ID: ${{ vars.GITLAB_PROJECT_ID }}
 
 jobs:
   preview:
@@ -47,7 +43,7 @@ jobs:
           HUSKY: '0'
 
       - name: Check release scripts
-        run: node --test scripts/release-notes.test.mjs scripts/publish-gitlab-release.test.mjs
+        run: node --test scripts/release-notes.test.mjs scripts/publish-github-release.test.mjs
 
       - name: Test Windows tunnel
         run: go test ./internal/subscription ./cmd/tunnel
@@ -67,7 +63,6 @@ jobs:
             Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          GITLAB_READ_TOKEN: ${{ secrets.GITLAB_READ_TOKEN }}
 
       - name: Save approved-release inputs
         uses: actions/upload-artifact@v7
@@ -81,11 +76,10 @@ jobs:
   publish:
     if: github.ref == 'refs/heads/main' && inputs.mode == 'publish'
     runs-on: ubuntu-latest
-    environment: gitlab-release
-    concurrency: most-gitlab-release
+    concurrency: most-github-release
     permissions:
       actions: read
-      contents: read
+      contents: write
       pull-requests: read
     steps:
       - name: Check that the selected Preview run succeeded on main
@@ -125,9 +119,8 @@ jobs:
           name: most-release-preview
           path: dist/release-preview
 
-      - name: Publish the checked package and notes to GitLab
-        run: node scripts/publish-gitlab-release.mjs
+      - name: Publish the checked package and notes to GitHub Releases
+        run: node scripts/publish-github-release.mjs
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          GITLAB_RELEASE_TOKEN: ${{ secrets.GITLAB_RELEASE_TOKEN }}
           PREVIEW_SHA: ${{ steps.preview.outputs.sha }}
