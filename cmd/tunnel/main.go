@@ -25,11 +25,12 @@ const (
 )
 
 type snapshot struct {
-	Status      status          `json:"status"`
-	Servers     []serverSummary `json:"servers"`
-	SelectedID  string          `json:"selectedId"`
-	ConnectedAt time.Time       `json:"connectedAt,omitzero"`
-	Error       string          `json:"error,omitempty"`
+	Status      status           `json:"status"`
+	Servers     []serverSummary  `json:"servers"`
+	SelectedID  string           `json:"selectedId"`
+	ConnectedAt time.Time        `json:"connectedAt,omitzero"`
+	Error       string           `json:"error,omitempty"`
+	Latency     *latencySnapshot `json:"latency,omitempty"`
 }
 
 type serverSummary struct {
@@ -47,9 +48,10 @@ type request struct {
 }
 
 type message struct {
-	ID    int       `json:"id,omitempty"`
-	State *snapshot `json:"state,omitempty"`
-	Error string    `json:"error,omitempty"`
+	ID            int           `json:"id,omitempty"`
+	State         *snapshot     `json:"state,omitempty"`
+	LatencyUpdate *latencyEvent `json:"latencyUpdate,omitempty"`
+	Error         string        `json:"error,omitempty"`
 }
 
 type controller struct {
@@ -57,6 +59,7 @@ type controller struct {
 	servers []subscription.Server
 	path    string
 	engine  *engineProcess
+	latency *latencyRun
 }
 
 func main() {
@@ -66,6 +69,9 @@ func main() {
 	if os.Args[1] == "--engine" {
 		os.Exit(engineMain())
 	}
+	if os.Args[1] == latencyProbeArg {
+		os.Exit(latencyProbeMain())
+	}
 	if err := runController(os.Args[1]); err != nil {
 		os.Exit(1)
 	}
@@ -74,6 +80,7 @@ func main() {
 func runController(path string) error {
 	app := controller{path: path, state: snapshot{Status: disconnected}}
 	defer func() {
+		app.clearLatency()
 		if app.engine != nil {
 			app.engine.close()
 		}
@@ -105,9 +112,14 @@ func runController(path string) error {
 
 	output := json.NewEncoder(os.Stdout)
 	for {
+		app.resumeLatency(ctx)
 		var events <-chan engineEvent
 		if app.engine != nil {
 			events = app.engine.events
+		}
+		var latencyEvents <-chan latencyEvent
+		if app.latency != nil {
+			latencyEvents = app.latency.events
 		}
 		select {
 		case <-ctx.Done():
@@ -125,6 +137,19 @@ func runController(path string) error {
 			if err := output.Encode(message{State: &app.state}); err != nil {
 				return err
 			}
+		case event, ok := <-latencyEvents:
+			update := message{State: &app.state}
+			if ok {
+				app.state.Latency.Results[event.ServerID] = event.Result
+				update = message{LatencyUpdate: &event}
+			} else {
+				app.latency.cancel()
+				app.latency = nil
+				app.state.Latency.Running = false
+			}
+			if err := output.Encode(update); err != nil {
+				return err
+			}
 		}
 	}
 }
@@ -133,6 +158,16 @@ func (app *controller) handle(ctx context.Context, input request) error {
 	switch input.Method {
 	case "getState":
 		return nil
+	case "checkLatency":
+		if len(app.servers) == 0 {
+			return errors.New("Add a subscription to check server latency.")
+		}
+		if app.state.Latency == nil || !app.state.Latency.Running {
+			app.state.Latency = &latencySnapshot{
+				Running: true,
+				Results: make(map[string]latencyResult, len(app.servers)),
+			}
+		}
 	case "importSubscription", "selectServer":
 		if app.engine != nil {
 			return errors.New("Disconnect the VPN before updating the server list or choosing another server.")
@@ -154,7 +189,10 @@ func (app *controller) handle(ctx context.Context, input request) error {
 				break
 			}
 		}
-		return app.setProfiles(servers, selected)
+		if err := app.setProfiles(servers, selected); err != nil {
+			return err
+		}
+		app.clearLatency()
 	case "connect":
 		if app.engine != nil {
 			return nil
@@ -163,6 +201,7 @@ func (app *controller) handle(ctx context.Context, input request) error {
 		if server == nil {
 			return errors.New("Import a subscription and choose a server.")
 		}
+		app.pauseLatency()
 		engine, err := startEngine(server.Outbound)
 		if err != nil {
 			app.setStatus(failed, err.Error())
@@ -172,6 +211,7 @@ func (app *controller) handle(ctx context.Context, input request) error {
 		app.setStatus(connecting, "")
 	case "disconnect":
 		if app.engine != nil {
+			app.pauseLatency()
 			app.setStatus(disconnecting, "")
 			app.engine.stop()
 		} else {

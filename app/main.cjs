@@ -22,7 +22,7 @@ const assets = new Map([
   ['tunnel://app/prototype/author-logo.svg', ['prototype/author-logo.svg', 'image/svg+xml']],
   ['tunnel://app/prototype/fonts/inter.ttf', ['prototype/fonts/inter.ttf', 'font/ttf']],
 ]);
-const methods = new Set(['getState', 'importSubscription', 'selectServer', 'connect', 'disconnect']);
+const methods = new Set(['getState', 'importSubscription', 'selectServer', 'connect', 'disconnect', 'checkLatency']);
 let window;
 let worker;
 let quitting = false;
@@ -52,6 +52,7 @@ class Worker {
     });
     this.pending = new Map();
     this.requestId = 0;
+    this.revision = 0;
     this.state = { status: 'disconnected', servers: [], selectedId: '' };
     this.unavailable = false;
     this.ended = new Promise((resolve) => this.child.once('close', resolve));
@@ -61,13 +62,20 @@ class Worker {
       this.unavailable = true;
       for (const complete of this.pending.values()) complete({ error: workerError });
       this.pending.clear();
-      this.state = { ...this.state, status: 'error', connectedAt: undefined, error: workerError };
-      onState(this.state);
+      this.state = {
+        ...this.state,
+        status: 'error',
+        connectedAt: undefined,
+        error: workerError,
+        latency: this.state.latency?.running ? undefined : this.state.latency,
+      };
+      onState({ revision: ++this.revision, state: this.state, workerUnavailable: true });
     };
     this.child.on('error', fail);
     this.child.on('close', fail);
     this.child.stdin.on('error', fail);
     createInterface({ input: this.child.stdout }).on('line', (line) => {
+      if (this.unavailable) return;
       let message;
       try {
         message = JSON.parse(line);
@@ -75,12 +83,16 @@ class Worker {
         fail();
         return;
       }
+      let snapshot;
       if (message.state) {
         this.state = message.state;
-        if (!message.id) onState(this.state);
+        snapshot = { revision: ++this.revision, state: this.state, reply: Boolean(message.id) };
+        onState(snapshot);
+      } else if (message.latencyUpdate) {
+        onState({ revision: ++this.revision, latencyUpdate: message.latencyUpdate });
       }
       if (message.id) {
-        this.pending.get(message.id)?.(message);
+        this.pending.get(message.id)?.({ snapshot, error: message.error });
         this.pending.delete(message.id);
       }
     });
@@ -175,9 +187,10 @@ if (launch === 'relaunched') {
   });
   app.whenReady().then(() => {
     protocol.handle('tunnel', serveAsset);
-    worker = new Worker((state) => window?.webContents.send('vpn:state', state));
+    worker = new Worker((snapshot) => window?.webContents.send('vpn:state', snapshot));
     ipcMain.handle('vpn:request', (event, method, value) => {
-      if (event.sender !== window?.webContents || event.senderFrame?.url !== windowURL || !methods.has(method)) {
+      if (event.sender !== window?.webContents || event.senderFrame?.url !== windowURL ||
+          !methods.has(method) || (method === 'checkLatency' && value !== undefined)) {
         return { error: 'Unknown VPN command.' };
       }
       if (value !== undefined && (typeof value !== 'string' || value.length > 8192)) {
