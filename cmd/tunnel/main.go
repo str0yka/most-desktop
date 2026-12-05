@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"time"
 
@@ -36,12 +37,13 @@ func (s status) transitioning() bool {
 }
 
 type snapshot struct {
-	Status        status           `json:"status"`
-	Subscriptions []profileSummary `json:"subscriptions"`
-	SelectedID    string           `json:"selectedId"`
-	ConnectedAt   time.Time        `json:"connectedAt,omitzero"`
-	Error         string           `json:"error,omitempty"`
-	Latency       *latencySnapshot `json:"latency,omitempty"`
+	Status                   status           `json:"status"`
+	Subscriptions            []profileSummary `json:"subscriptions"`
+	SelectedID               string           `json:"selectedId"`
+	ConnectedAt              time.Time        `json:"connectedAt,omitzero"`
+	Error                    string           `json:"error,omitempty"`
+	Latency                  *latencySnapshot `json:"latency,omitempty"`
+	RefreshingSubscriptionID string           `json:"refreshingSubscriptionId,omitempty"`
 }
 
 type serverSummary struct {
@@ -61,11 +63,12 @@ type request struct {
 }
 
 type message struct {
-	ID              int           `json:"id,omitempty"`
-	State           *snapshot     `json:"state,omitempty"`
-	LatencyUpdate   *latencyEvent `json:"latencyUpdate,omitempty"`
-	Error           string        `json:"error,omitempty"`
-	SubscriptionURL string        `json:"subscriptionURL,omitempty"`
+	ID                  int                        `json:"id,omitempty"`
+	State               *snapshot                  `json:"state,omitempty"`
+	LatencyUpdate       *latencyEvent              `json:"latencyUpdate,omitempty"`
+	Error               string                     `json:"error,omitempty"`
+	SubscriptionURL     string                     `json:"subscriptionURL,omitempty"`
+	SubscriptionRefresh *subscriptionRefreshResult `json:"subscriptionRefresh,omitempty"`
 }
 
 type controller struct {
@@ -87,12 +90,12 @@ func main() {
 	if os.Args[1] == latencyProbeArg {
 		os.Exit(latencyProbeMain())
 	}
-	if err := runController(os.Args[1]); err != nil {
+	if err := runController(os.Args[1], os.Stdin, os.Stdout, time.Now); err != nil {
 		os.Exit(1)
 	}
 }
 
-func runController(path string) error {
+func runController(path string, stdin io.Reader, stdout io.Writer, now func() time.Time) error {
 	app := controller{path: path, state: snapshot{Status: disconnected}, launchEngine: startEngine}
 	defer func() {
 		app.stopLatency()
@@ -111,7 +114,7 @@ func runController(path string) error {
 	requests := make(chan request)
 	go func() {
 		defer cancel()
-		scanner := bufio.NewScanner(os.Stdin)
+		scanner := bufio.NewScanner(stdin)
 		for scanner.Scan() {
 			var input request
 			if json.Unmarshal(scanner.Bytes(), &input) != nil || input.ID <= 0 {
@@ -125,14 +128,47 @@ func runController(path string) error {
 		}
 	}()
 
-	output := json.NewEncoder(os.Stdout)
+	output := json.NewEncoder(stdout)
 	reply := func(response message, err error) error {
 		if err != nil {
 			response.Error = err.Error()
 		}
 		return output.Encode(response)
 	}
-	var download <-chan subscriptionDownload
+	var download subscriptionJob
+	finishDownload := func(err error) error {
+		response := message{ID: download.requestID, State: &app.state, SubscriptionRefresh: download.refresh}
+		download = subscriptionJob{}
+		app.state.RefreshingSubscriptionID = ""
+		if response.SubscriptionRefresh != nil && err != nil {
+			retryErr := app.saveRefreshRetry(response.SubscriptionRefresh.SubscriptionID, now().UTC())
+			err = errors.Join(err, retryErr)
+			response.SubscriptionRefresh.Error = err.Error()
+		}
+		if response.ID == 0 {
+			return output.Encode(response)
+		}
+		return reply(response, err)
+	}
+	startDownload := func(input request) error {
+		download.requestID = input.ID
+		if input.Method == "refreshSubscription" {
+			download.refresh = app.refreshResult(input.Value)
+		}
+		var err error
+		download.completed, err = app.downloadSubscription(ctx, input)
+		if err != nil {
+			return finishDownload(err)
+		}
+		if download.refresh != nil {
+			app.state.RefreshingSubscriptionID = download.refresh.SubscriptionID
+			return output.Encode(message{State: &app.state})
+		}
+		return nil
+	}
+	timer := time.NewTimer(0)
+	timer.Stop()
+	defer timer.Stop()
 	for {
 		app.resumeLatency(ctx)
 		var events <-chan engineEvent
@@ -143,9 +179,22 @@ func runController(path string) error {
 		if app.latency != nil {
 			latencyEvents = app.latency.events
 		}
+		var due <-chan time.Time
+		var dueID string
+		if download.completed == nil {
+			id, deadline := app.nextSubscriptionRefresh()
+			if id != "" {
+				dueID, due = id, timer.C
+				timer.Reset(deadline.Sub(now()))
+			}
+		}
 		select {
 		case <-ctx.Done():
 			return nil
+		case <-due:
+			if err := startDownload(request{Method: "refreshSubscription", Value: dueID}); err != nil {
+				return err
+			}
 		case input := <-requests:
 			var err error
 			switch input.Method {
@@ -156,23 +205,34 @@ func runController(path string) error {
 				}
 				continue
 			case "importSubscription", "refreshSubscription":
-				if download != nil {
-					err = errors.New("Wait for the current subscription download to finish.")
-				} else {
-					download, err = app.downloadSubscription(ctx, input)
-					if err == nil {
+				if download.completed == nil {
+					if err := startDownload(input); err != nil {
+						return err
+					}
+					continue
+				}
+				err = errors.New("Wait for the current subscription download to finish.")
+				response := message{ID: input.ID, State: &app.state}
+				if input.Method == "refreshSubscription" {
+					if download.requestID == 0 && app.state.RefreshingSubscriptionID == input.Value {
+						download.requestID = input.ID
 						continue
 					}
+					response.SubscriptionRefresh = app.refreshResult(input.Value)
+					response.SubscriptionRefresh.Error = err.Error()
 				}
+				if err := reply(response, err); err != nil {
+					return err
+				}
+				continue
 			default:
 				err = app.handle(input)
 			}
 			if err := reply(message{ID: input.ID, State: &app.state}, err); err != nil {
 				return err
 			}
-		case result := <-download:
-			download = nil
-			if err := reply(message{ID: result.requestID, State: &app.state}, app.completeSubscription(result)); err != nil {
+		case result := <-download.completed:
+			if err := finishDownload(app.completeSubscription(result, now().UTC())); err != nil {
 				return err
 			}
 		case event := <-events:

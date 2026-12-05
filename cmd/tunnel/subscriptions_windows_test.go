@@ -54,7 +54,7 @@ func TestRefreshSubscriptionUpdatesOnlyItsStoredProfile(t *testing.T) {
 		if err != nil {
 			return err
 		}
-		return app.completeSubscription(<-result)
+		return app.completeSubscription(<-result, time.Now().UTC())
 	}
 	for _, path := range []string{"/other", "/refresh"} {
 		if err := download(request{Method: "importSubscription", Value: provider.URL + path}); err != nil {
@@ -140,7 +140,7 @@ func TestSubscriptionKeepsLastSuccessfulMetadata(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return app.completeSubscription(<-result)
+		return app.completeSubscription(<-result, time.Now().UTC())
 	}
 	assertPersisted := func(want snapshot, wantWebsite string) {
 		t.Helper()
@@ -312,7 +312,7 @@ func TestLegacyProfilesPreserveSelection(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.completeSubscription(<-result); err != nil {
+	if err := app.completeSubscription(<-result, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	saved, _, err = loadProfiles(path)
@@ -351,7 +351,7 @@ func TestSubscriptionChangesWhileConnected(t *testing.T) {
 		url:  "https://another.example/token",
 		data: subscription.Profile{Name: "Another", Servers: []subscription.Server{server}},
 	}
-	if err := app.completeSubscription(add); err != nil {
+	if err := app.completeSubscription(add, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if len(app.profiles) != 2 || app.state.SelectedID != selected || app.state.Subscriptions[1].Servers[0].ID == selected {
@@ -365,7 +365,7 @@ func TestSubscriptionChangesWhileConnected(t *testing.T) {
 		profileID: active.ID, url: active.URL,
 		data: subscription.Profile{Name: "Should not replace", Servers: changed},
 	}
-	if err := app.completeSubscription(refuse); err == nil {
+	if err := app.completeSubscription(refuse, time.Now().UTC()); err == nil {
 		t.Fatal("refresh changed the connected server")
 	}
 	persisted, persistedSelection, err := loadProfiles(app.path)
@@ -380,7 +380,7 @@ func TestSubscriptionChangesWhileConnected(t *testing.T) {
 		profileID: active.ID, url: active.URL,
 		data: subscription.Profile{Name: "Updated", Description: "Announcement", Servers: []subscription.Server{server}},
 	}
-	if err := app.completeSubscription(refresh); err != nil {
+	if err := app.completeSubscription(refresh, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	if app.state.Subscriptions[0].Name != "Updated" || app.state.Subscriptions[0].Description != "Announcement" ||

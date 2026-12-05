@@ -13,13 +13,14 @@ import (
 )
 
 type profile struct {
-	ID            string                `json:"id"`
-	URL           string                `json:"url,omitempty"`
-	Name          string                `json:"name"`
-	Description   string                `json:"description,omitempty"`
-	LastUpdatedAt time.Time             `json:"lastUpdatedAt,omitzero"`
-	Metadata      subscription.Metadata `json:"metadata,omitzero"`
-	Servers       []subscription.Server `json:"-"`
+	ID             string                `json:"id"`
+	URL            string                `json:"url,omitempty"`
+	Name           string                `json:"name"`
+	Description    string                `json:"description,omitempty"`
+	LastUpdatedAt  time.Time             `json:"lastUpdatedAt,omitzero"`
+	RefreshRetryAt time.Time             `json:"refreshRetryAt,omitzero"`
+	Metadata       subscription.Metadata `json:"metadata,omitzero"`
+	Servers        []subscription.Server `json:"-"`
 }
 
 func (item profile) rowID(serverID string) string {
@@ -90,15 +91,34 @@ func summarizeProfile(item profile) profileSummary {
 }
 
 type subscriptionDownload struct {
-	requestID int
 	profileID string
 	url       string
 	data      subscription.Profile
 	err       error
 }
 
+type subscriptionJob struct {
+	completed <-chan subscriptionDownload
+	requestID int
+	refresh   *subscriptionRefreshResult
+}
+
+type subscriptionRefreshResult struct {
+	SubscriptionID string `json:"subscriptionId"`
+	Name           string `json:"name"`
+	Error          string `json:"error,omitempty"`
+}
+
+func (app *controller) refreshResult(id string) *subscriptionRefreshResult {
+	result := &subscriptionRefreshResult{SubscriptionID: id}
+	if index := app.profileIndex(id); index >= 0 {
+		result.Name = app.profiles[index].Name
+	}
+	return result
+}
+
 func (app *controller) downloadSubscription(ctx context.Context, input request) (<-chan subscriptionDownload, error) {
-	result := subscriptionDownload{requestID: input.ID, url: strings.TrimSpace(input.Value)}
+	result := subscriptionDownload{url: strings.TrimSpace(input.Value)}
 	if input.Method == "refreshSubscription" {
 		index := app.profileIndex(input.Value)
 		if index < 0 {
@@ -127,7 +147,7 @@ func (app *controller) downloadSubscription(ctx context.Context, input request) 
 	return completed, nil
 }
 
-func (app *controller) completeSubscription(result subscriptionDownload) error {
+func (app *controller) completeSubscription(result subscriptionDownload, updatedAt time.Time) error {
 	if result.err != nil {
 		return result.err
 	}
@@ -139,7 +159,7 @@ func (app *controller) completeSubscription(result subscriptionDownload) error {
 		URL:           result.url,
 		Name:          result.data.Name,
 		Description:   result.data.Description,
-		LastUpdatedAt: time.Now().UTC(),
+		LastUpdatedAt: updatedAt,
 		Metadata:      result.data.Metadata,
 		Servers:       result.data.Servers,
 	}
