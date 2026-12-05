@@ -1,0 +1,56 @@
+name: Windows installer
+
+on:
+  pull_request:
+    branches: [main, 'issue/*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: npm
+
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Build and test
+        run: |
+          npm ci
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          go test ./cmd/installer-helper ./internal/subscription ./cmd/tunnel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run dist:win
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          node --test scripts/release-notes.test.mjs scripts/publish-github-release.test.mjs
+          exit $LASTEXITCODE
+
+      - name: Exercise the installer on Windows
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.2.0 --pattern 'Most-0.2.0-win-x64-setup.exe' --dir "$env:RUNNER_TEMP\legacy"
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          ./.qa/check-windows-setup.ps1 -Setup "dist/installer/Most-$version-win-x64-setup.exe" -Legacy "$env:RUNNER_TEMP\legacy\Most-0.2.0-win-x64-setup.exe"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: windows-installer-evidence
+          path: |
+            dist/installer/Most-*-win-x64-setup.exe
+            ${{ runner.temp }}/most-installer-evidence/
+          if-no-files-found: ignore

@@ -1,0 +1,97 @@
+param(
+  [Parameter(Mandatory)] [string] $Setup,
+  [Parameter(Mandatory)] [string] $Legacy
+)
+
+$ErrorActionPreference = 'Stop'
+if ($env:GITHUB_ACTIONS -cne 'true' -or $env:RUNNER_ENVIRONMENT -cne 'github-hosted') {
+  throw 'Run this installation test on a disposable GitHub-hosted Windows runner.'
+}
+
+$setup = (Resolve-Path -LiteralPath $Setup).Path
+$legacy = (Resolve-Path -LiteralPath $Legacy).Path
+$standardDir = Join-Path $env:ProgramFiles 'Most'
+$unexpectedDir = Join-Path $env:ProgramFiles 'Most Override Test'
+$profile = Join-Path $env:APPDATA 'tunnel-vpn\profiles.bin'
+$startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Most.lnk'
+$evidence = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'most-installer-evidence')
+$appGuid = '4e282ccd-98f2-54a6-beaf-e7e3a5454c72'
+$installKey = "HKLM:\SOFTWARE\$appGuid"
+$uninstallKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$appGuid"
+
+function Find-MostRegistration {
+  if (Test-Path -LiteralPath $uninstallKey) {
+    Get-ItemProperty -LiteralPath $uninstallKey
+  }
+}
+
+function Invoke-Installer([string] $File, [string] $Arguments = '/S') {
+  $process = Start-Process -FilePath $File -ArgumentList $Arguments -PassThru
+  if (-not $process.WaitForExit(90000)) { throw "Installer timed out: $File $Arguments" }
+  Write-Host ("{0} {1} exited {2}" -f (Split-Path -Leaf $File), $Arguments, $process.ExitCode)
+  return $process.ExitCode
+}
+
+function Invoke-QuietRemoval([string] $Directory) {
+  $uninstaller = Get-ChildItem -LiteralPath $Directory -Filter 'Uninstall*.exe' -File | Select-Object -First 1
+  if (-not $uninstaller) { throw "Uninstaller not found: $Directory" }
+  $copy = Join-Path $env:RUNNER_TEMP "Most Uninstall $(New-Guid).exe"
+  Copy-Item -LiteralPath $uninstaller.FullName -Destination $copy
+  Invoke-Installer $copy "/S _?=$Directory"
+}
+
+function Confirm-Installation([string] $Directory) {
+  $registered = Find-MostRegistration
+  if (!$registered -or (Get-ItemProperty -LiteralPath $installKey).InstallLocation.TrimEnd('\') -ne $Directory -or
+    -not (Test-Path -LiteralPath (Join-Path $Directory 'Most.exe') -PathType Leaf)) {
+    throw "Expected a single machine installation at $Directory"
+  }
+}
+
+function Confirm-Profile {
+  if ((Get-FileHash -LiteralPath $profile).Hash -ne $profileHash) {
+    throw 'Setup changed the existing subscription profile.'
+  }
+}
+
+if ((Test-Path -LiteralPath $profile) -or (Test-Path -LiteralPath $standardDir) -or (Find-MostRegistration)) {
+  throw 'Expected a clean runner.'
+}
+
+New-Item -ItemType Directory -Path (Split-Path -Parent $profile) | Out-Null
+$fixture = [Text.Encoding]::UTF8.GetBytes('{"subscriptions":[],"selectedId":""}')
+[IO.File]::WriteAllBytes($profile, [Security.Cryptography.ProtectedData]::Protect(
+    $fixture, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser))
+$profileHash = (Get-FileHash -LiteralPath $profile).Hash
+
+if ((Invoke-Installer $Legacy) -ne 0) { throw 'Published 0.2.0 did not install.' }
+Confirm-Installation $standardDir
+if (-not (Test-Path -LiteralPath $startMenu)) { throw 'Published setup did not create its Start menu shortcut.' }
+
+if ((Invoke-Installer $Setup "/S /D=$unexpectedDir") -ne 0) { throw 'Upgrade failed.' }
+Confirm-Installation $standardDir
+if (Test-Path -LiteralPath $unexpectedDir) { throw 'Upgrade redirected the registered install path.' }
+Confirm-Profile
+
+if ((Invoke-Installer $Setup) -ne 0) { throw 'Repeated installation failed.' }
+Confirm-Installation $standardDir
+if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet setup started Most.' }
+Confirm-Profile
+
+if ((Invoke-QuietRemoval $standardDir) -ne 0 -or (Find-MostRegistration) -or (Test-Path -LiteralPath $installKey) -or
+  (Test-Path -LiteralPath (Join-Path $standardDir 'Most.exe')) -or (Test-Path -LiteralPath $startMenu)) {
+  throw 'Quiet removal did not remove the application, registration and shortcut.'
+}
+Confirm-Profile
+
+if ((Invoke-Installer $Setup "/S /D=$unexpectedDir") -ne 0) { throw 'Quiet clean install failed.' }
+Confirm-Installation $standardDir
+if (Test-Path -LiteralPath $unexpectedDir) { throw 'Quiet install created an unapproved path.' }
+if ((Invoke-QuietRemoval $standardDir) -ne 0 -or (Find-MostRegistration)) {
+  throw 'Quiet removal after a clean install failed.'
+}
+Confirm-Profile
+
+Get-FileHash -LiteralPath $setup, $legacy | Format-Table -AutoSize | Out-String |
+  Set-Content -LiteralPath (Join-Path $evidence.FullName 'sha256.txt')
+Write-Host 'Published upgrade, repeat install, quiet removal and DPAPI profile retention passed.'

@@ -83,6 +83,12 @@ async function build() {
     },
   };
   execFileSync(goCommand, ['build', '-trimpath', '-o', tunnel, './cmd/tunnel'], { ...goOptions, stdio: 'inherit' });
+  if (process.argv.includes('--installer-helper')) {
+    execFileSync(goCommand, ['build', '-trimpath', '-ldflags=-s -w', '-o', join(dist, 'installer-helper.exe'), './cmd/installer-helper'], {
+      ...goOptions,
+      stdio: 'inherit',
+    });
+  }
   if (process.argv.includes('--notices')) {
     const inspectGo = (args) => execFileSync(goCommand, args, { ...goOptions, encoding: 'utf8' }).trim();
     await writeGoNotices(inspectGo, tunnel);
