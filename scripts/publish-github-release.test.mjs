@@ -19,24 +19,26 @@ const notes = '# Approved preview\n';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
 const preview = { sha, version, unsigned: false, notes, packagePath: name, packageSha256: digest(setup) };
 
-function draft() {
+function draft(releaseTag = tag) {
   return {
     id: 1,
-    tag_name: tag,
+    tag_name: releaseTag,
     target_commitish: sha,
-    name: `Most ${tag}`,
+    name: `Most ${releaseTag}`,
     body: notes,
     draft: true,
     prerelease: false,
   };
 }
 
-function installerAsset() {
-  return { id: 3, name, size: setup.length, state: 'uploaded', digest: `sha256:${digest(setup)}` };
+function installerAsset(assetName = name) {
+  return { id: 3, name: assetName, size: setup.length, state: 'uploaded', digest: `sha256:${digest(setup)}` };
 }
 
 function publishingFixture({ tagSha = null, releases = [], assets = [], interruptAt, candidate = preview } = {}) {
   const state = { tagSha, releases, assets, writes: [] };
+  const expectedTag = `v${candidate.version}`;
+  const expectedName = artifactName(candidate.version);
   function record(step) {
     state.writes.push(step);
     if (interruptAt === step) {
@@ -47,15 +49,15 @@ function publishingFixture({ tagSha = null, releases = [], assets = [], interrup
   const github = {
     releases: async () => state.releases,
     tagCommit: async (candidate) => {
-      assert.equal(candidate, tag);
+      assert.equal(candidate, expectedTag);
       return state.tagSha;
     },
     createDraft: async (candidate, target, body) => {
-      assert.equal(candidate, tag);
+      assert.equal(candidate, expectedTag);
       assert.equal(target, sha);
       assert.equal(body, notes);
       assert.equal(state.releases.length, 0);
-      const release = draft();
+      const release = draft(expectedTag);
       state.releases.push(release);
       record('draft');
       return release;
@@ -71,15 +73,15 @@ function publishingFixture({ tagSha = null, releases = [], assets = [], interrup
     },
     uploadAsset: async (release, candidate, file) => {
       assert.equal(release.draft, true);
-      assert.equal(candidate, name);
-      assert.equal(file, name);
-      const asset = installerAsset();
+      assert.equal(candidate, expectedName);
+      assert.equal(file, expectedName);
+      const asset = installerAsset(expectedName);
       state.assets.push(asset);
       record('upload');
       return asset;
     },
     createTag: async (candidate, target) => {
-      assert.equal(candidate, tag);
+      assert.equal(candidate, expectedTag);
       assert.equal(state.tagSha, null);
       state.tagSha = target;
       record('tag');
@@ -87,7 +89,7 @@ function publishingFixture({ tagSha = null, releases = [], assets = [], interrup
     publishDraft: async (id) => {
       assert.equal(id, 1);
       assert.equal(state.tagSha, sha);
-      assert.deepEqual(state.assets, [installerAsset()]);
+      assert.deepEqual(state.assets, [installerAsset(expectedName)]);
       state.releases[0].draft = false;
       record('publish');
       return state.releases[0];
@@ -118,13 +120,17 @@ test('Publish accepts an existing matching tag and recovers an empty upload stub
   assert.deepEqual(fixture.state.writes, ['delete stub', 'upload', 'publish']);
 });
 
-test('Publish allows unsigned version 0.2.0 only', async () => {
-  const allowed = publishingFixture({ candidate: { ...preview, unsigned: true } });
-  assert.equal((await allowed.publish()).draft, false);
-
-  const rejected = publishingFixture({ candidate: { ...preview, version: '0.2.1', unsigned: true } });
-  await assert.rejects(rejected.publish(), /Only v0\.2\.0 can be published without a Windows signature/);
-  assert.deepEqual(rejected.state.writes, []);
+test('Publish allows unsigned releases only for the two approved tags', async () => {
+  for (const version of ['0.2.0', '0.3.0']) {
+    const candidate = { ...preview, version, packagePath: artifactName(version), unsigned: true };
+    const allowed = publishingFixture({ candidate });
+    assert.equal((await allowed.publish()).draft, false);
+  }
+  for (const version of ['0.2.1', '0.3.1', '0.4.0']) {
+    const rejected = publishingFixture({ candidate: { ...preview, version, unsigned: true } });
+    await assert.rejects(rejected.publish(), /A Windows signature is required/);
+    assert.deepEqual(rejected.state.writes, []);
+  }
 });
 
 test('Publish rejects conflicting tags, releases and assets without writing', async () => {

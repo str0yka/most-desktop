@@ -33,10 +33,14 @@ async function dist() {
     await removeEarlyDirectoryCreation(templates, 'installer.nsi', '.onInit');
     await removeEarlyDirectoryCreation(templates, 'uninstaller.nsh', 'un.onInit');
     nsis.nsisTemplatesDir = templates;
+    const config = args.length === 0 ? undefined : {
+      forceCodeSigning: true,
+      afterPack: ({ packager }) => packager.signIf(join(packager.projectDir, 'dist', 'installer-helper.exe')),
+    };
     await build({
       targets: Platform.WINDOWS.createTarget(['nsis'], Arch.x64),
       publish: 'never',
-      ...(args.length > 0 && { config: { forceCodeSigning: true } }),
+      config,
     });
   } finally {
     nsis.nsisTemplatesDir = originalTemplates;

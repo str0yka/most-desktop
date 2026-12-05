@@ -7,7 +7,7 @@ The workflow publishes to this repository's GitHub Releases page using the built
 1. On `main`, set the stable version in `package.json` and `package-lock.json`. The first release with an installer uses `0.2.0`.
 2. In GitHub Actions, open **Release Most on GitHub** and choose **Run workflow**. Select `main` and mode `preview`.
 3. Read the notes in the run summary. Download the `most-release-preview` artifact. Check the SHA-256 of `Most-<version>-win-x64-setup.exe` against `preview.json`.
-4. On a clean Windows x64 machine, install Most and launch it from the Start menu. Check the Windows administrator prompt and connect to a test server. Close Most, upgrade over an earlier installed version, and check that saved subscriptions remain. Uninstall Most and check that the Start menu shortcut and the entry in Installed apps disappear.
+4. On a clean Windows x64 machine, verify the downloaded setup. Test the default and custom folders, shortcut choices, and optional launch. Upgrade from 0.2.0 with a saved subscription. Verify quiet uninstall and interactive uninstall with and without personal data removal. When UAC uses a separate administrator, verify that cleanup stays in the account that started uninstall. Connect to a test server and verify that closing Most restores connectivity.
 5. In **Release Most on GitHub**, select `main` and mode `publish`. Enter the successful Preview run ID. Publish uses the installer and notes from that Preview.
 6. Open the GitHub release, check the tag, and download the installer. Compare its SHA-256 with the Preview.
 
@@ -17,7 +17,7 @@ Configure the Windows signing certificate using the repository secrets `WIN_CSC_
 
 To build a test installer without a certificate, enable `unsigned` when you start Preview. Download the `most-unsigned-preview` artifact from the workflow run and verify its SHA-256 using `preview.json`.
 
-Version 0.2.0 also permits a public unsigned release. Start Publish with `unsigned` enabled and enter the run ID for the checked unsigned Preview. Windows may show an unknown publisher warning for this release. For signed releases, leave `unsigned` off in both runs and use `most-release-preview`.
+Versions 0.2.0 and 0.3.0 have explicit exceptions for public unsigned releases. For those tags, start Publish with `unsigned` enabled and enter the run ID for the checked unsigned Preview. Windows may show an unknown publisher warning. For signed releases, leave `unsigned` off in both runs and use `most-release-preview`.
 
 The installed app includes Electron and Chromium license files in the program directory. The Wintun license and the notices and source links for the Go dependencies are in `resources/tunnel`. The app archive includes the flag, icon, and font notices.
 

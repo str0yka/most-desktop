@@ -1,6 +1,6 @@
 {
   "name": "tunnel-vpn",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "private": true,
   "description": "Windows VPN client built with Go and Electron",
   "main": "app/main.cjs",

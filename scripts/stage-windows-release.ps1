@@ -15,7 +15,7 @@ if ((Get-AuthenticodeSignature -LiteralPath $wintun).Status -ne 'Valid') {
 
 if (!$UnsignedPreview) {
   $signer = $null
-  foreach ($file in @($setup, (Join-Path $app 'Most.exe'), (Join-Path $app 'resources/tunnel/tunnel.exe'))) {
+  foreach ($file in @($setup, 'dist/installer-helper.exe', (Join-Path $app 'Most.exe'), (Join-Path $app 'resources/tunnel/tunnel.exe'))) {
     $signature = Get-AuthenticodeSignature -LiteralPath $file
     if ($signature.Status -ne 'Valid' -or !$signature.TimeStamperCertificate) {
       throw "Expected a valid timestamped Authenticode signature for $file."
