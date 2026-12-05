@@ -150,6 +150,9 @@ function makeCard(subscriptionID) {
   const menu = root.querySelector('.subscription-menu');
   const copy = root.querySelector('.copy-subscription');
   const remove = root.querySelector('.remove-subscription');
+  const links = root.querySelector('.subscription-links');
+  const website = links.querySelector('.subscription-website');
+  const support = links.querySelector('.subscription-support');
   const menuItems = [copy, remove];
   name.id = `subscription-name-${++nextElementId}`;
   root.setAttribute('aria-labelledby', name.id);
@@ -185,9 +188,12 @@ function makeCard(subscriptionID) {
   });
   ping.addEventListener('click', () => void checkLatency(subscriptionID));
   refresh.addEventListener('click', () => void refreshSubscription(subscriptionID));
+  website.addEventListener('click', () => void openSubscriptionLink(subscriptionID, 'website'));
+  support.addEventListener('click', () => void openSubscriptionLink(subscriptionID, 'support'));
 
   return {
     id: subscriptionID,
+    links, website, support,
     root, name, ping, refresh, more, menu, copy, remove,
     updated: root.querySelector('.subscription-updated'),
     interval: root.querySelector('.subscription-interval'),
@@ -341,6 +347,9 @@ function renderCards(subscriptions, canManage, canSelect, pingDisabled) {
     card.name.title = subscription.name;
     renderSubscriptionMetadata(card, subscription);
     show(card.error, card.message);
+    card.website.hidden = !subscription.hasWebsiteURL;
+    card.support.hidden = !subscription.hasSupportURL;
+    card.links.hidden = card.website.hidden && card.support.hidden;
 
     const task = subscriptionTask?.id === card.id ? subscriptionTask.kind : null;
     renderPingButton(card.ping, pingDisabled || !subscription.servers.length, card.id);
@@ -450,6 +459,19 @@ async function copySubscriptionURL(id) {
   window.clearTimeout(copyFeedbackTimer);
   copyFeedback.textContent = message;
   copyFeedbackTimer = window.setTimeout(() => { copyFeedback.textContent = ''; }, 2500);
+}
+
+async function openSubscriptionLink(id, kind) {
+  const card = cards.get(id);
+  if (!card) return;
+  card.message = '';
+  show(card.error, card.message);
+  try {
+    await vpnClient.openSubscriptionLink(id, kind);
+  } catch (error) {
+    card.message = errorMessage(error, 'Could not open the subscription link.');
+    show(card.error, card.message);
+  }
 }
 
 function applySnapshot(snapshot) {
