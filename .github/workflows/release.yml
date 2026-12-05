@@ -12,6 +12,10 @@ on:
       preview_run_id:
         description: ID of the successful Preview run when publishing
         type: string
+      unsigned_preview:
+        description: Build an unsigned test Preview
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,10 +54,18 @@ jobs:
 
       - name: Build and package Most for Windows x64
         run: |
-          npm run build
+          $unsigned = $env:MOST_UNSIGNED_PREVIEW -eq 'true'
+          if ($unsigned) {
+            npm run dist:win
+          } else {
+            npm run dist:win -- --config.forceCodeSigning=true
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          node scripts/package-windows.cjs "dist/release-preview/Most-${version}-win-x64.zip"
+          ./scripts/stage-windows-release.ps1 -UnsignedPreview:$unsigned
+        env:
+          MOST_UNSIGNED_PREVIEW: ${{ inputs.unsigned_preview }}
+          WIN_CSC_LINK: ${{ !inputs.unsigned_preview && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ !inputs.unsigned_preview && secrets.WIN_CSC_KEY_PASSWORD || '' }}
 
       - name: Generate the release preview
         run: |
@@ -67,7 +79,7 @@ jobs:
       - name: Save approved-release inputs
         uses: actions/upload-artifact@v7
         with:
-          name: most-release-preview
+          name: ${{ inputs.unsigned_preview && 'most-test-preview' || 'most-release-preview' }}
           path: dist/release-preview/
           if-no-files-found: error
           compression-level: 0

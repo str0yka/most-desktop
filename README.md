@@ -8,6 +8,12 @@ Most accepts HTTPS subscriptions containing a list of `vless://` links in plain 
 
 If your provider gave you a `happ://crypto…` link, ask for a standard HTTPS subscription URL.
 
+## Install on Windows
+
+Download and run `Most-<version>-win-x64-setup.exe` from the [latest GitHub release](https://github.com/str0yka/most-desktop/releases/latest). Open Most from the Start menu and approve the Windows administrator prompt. To upgrade, close Most and run the new installer.
+
+If you used the portable ZIP, close that copy before opening the installed app. Launch the installed app under the same Windows account to use your saved subscriptions.
+
 ## Run from source
 
 On Windows x64, install Node.js 22.12 or later and Go 1.27 or later. Make sure both are on your PATH. [Download Node.js](https://nodejs.org/en/download) · [Download Go](https://go.dev/dl/)
@@ -32,6 +38,6 @@ Disconnect before switching servers. Closing Most also disconnects the VPN.
 ## Contributing
 
 Read the [contribution guide](CONTRIBUTING.md) for branch, commit, and pull request conventions.
-Follow the [release guide](docs/releasing.md) to preview and publish a Windows package on GitHub Releases.
+Follow the [release guide](docs/releasing.md) to preview and publish a Windows installer on GitHub Releases.
 
 Made by [stroykov](https://github.com/stroykov).

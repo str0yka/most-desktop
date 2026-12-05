@@ -5,7 +5,7 @@ import { configuredGitHub, fileSha256 } from './release-github.mjs';
 import { git, releaseNotes, shaPattern, versionPattern } from './release-notes.mjs';
 
 const hashPattern = /^[a-f0-9]{64}$/u;
-export const artifactName = (version) => `Most-${version}-win-x64.zip`;
+export const artifactName = (version) => `Most-${version}-win-x64-setup.exe`;
 
 export function versionAtCommit(sha, cwd) {
   if (!shaPattern.test(sha)) throw new Error('Expected a full Git commit SHA.');

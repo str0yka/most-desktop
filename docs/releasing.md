@@ -4,15 +4,23 @@ The workflow publishes to this repository's GitHub Releases page using the built
 
 ## Preview and publish
 
-1. On `main`, set the stable version in `package.json` and `package-lock.json`. The first release uses `0.1.0`.
+1. On `main`, set the stable version in `package.json` and `package-lock.json`. The first release with an installer uses `0.2.0`.
 2. In GitHub Actions, open **Release Most on GitHub** and choose **Run workflow**. Select `main` and mode `preview`.
-3. Read the notes in the run summary. Download the `most-release-preview` artifact and check its `Most-<version>-win-x64.zip` against the SHA-256 in `preview.json`.
-4. Extract the ZIP on a Windows x64 machine and run `Most.exe` from the extracted folder. Check the first launch, the Windows administrator prompt, and a connection to a test server.
-5. In **Release Most on GitHub**, select `main` and mode `publish`. Enter the successful Preview run ID from the GitHub Actions run page. Publish uses the package and notes from that Preview.
-6. Open the GitHub release. Check the tag and download the Windows ZIP. Compare the downloaded ZIP's SHA-256 with the Preview.
+3. Read the notes in the run summary. Download the `most-release-preview` artifact. Check the SHA-256 of `Most-<version>-win-x64-setup.exe` against `preview.json`.
+4. On a clean Windows x64 machine, install Most and launch it from the Start menu. Check the Windows administrator prompt and connect to a test server. Close Most, upgrade over an earlier installed version, and check that saved subscriptions remain. Uninstall Most and check that the Start menu shortcut and the entry in Installed apps disappear.
+5. In **Release Most on GitHub**, select `main` and mode `publish`. Enter the successful Preview run ID. Publish uses the installer and notes from that Preview.
+6. Open the GitHub release, check the tag, and download the installer. Compare its SHA-256 with the Preview.
+
+## Code signing
+
+Configure the Windows signing certificate using the repository secrets `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD`. Preview signs the installer, application, and tunnel executable. The Windows job checks their Authenticode signatures and timestamps before recording the SHA-256. [electron-builder Windows code signing](https://www.electron.build/v26/docs/features/code-signing/code-signing-win/)
+
+For testing without a certificate, enable `unsigned_preview` when you start Preview. Download the resulting `most-test-preview` artifact from the workflow run. Publish accepts the `most-release-preview` artifact from the signed run.
+
+The installed app includes Electron and Chromium license files in the program directory. The Wintun license and the notices and source links for the Go dependencies are in `resources/tunnel`. The app archive includes the flag, icon, and font notices.
 
 For the first stable release, Preview reads the first-parent history of `main` from the root commit through the selected commit. Later releases start after the previous stable release tag. The notes use merged GitHub PR descriptions and fall back to `feat` and `fix` commit titles for older changes and direct commits.
 
-If publication stops after creating the draft or uploading the ZIP, rerun Publish with the same Preview run ID. Publish checks the tag, ZIP, and release notes before making the draft public. If the source notes changed, run Preview again and check the new artifact before publishing.
+If publication stops after creating the draft or uploading the installer, rerun Publish with the same Preview run ID. Publish checks the tag, installer, and release notes before making the draft public. If the source notes changed, run Preview again and check the new artifact before publishing.
 
 [GitHub manual workflows](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/manually-run-a-workflow) · [GitHub Releases](https://docs.github.com/en/repositories/releasing-projects-on-github/managing-releases-in-a-repository)

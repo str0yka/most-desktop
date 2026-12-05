@@ -28,7 +28,7 @@ async function findAsset(github, release, name) {
 
 function assertAsset(asset, name, sha256) {
   if (asset?.name !== name || asset.state !== 'uploaded' || asset.digest !== `sha256:${sha256}`) {
-    throw new Error(`GitHub asset ${name} does not match the approved ZIP SHA-256 checksum.`);
+    throw new Error(`GitHub asset ${name} does not match the approved installer SHA-256 checksum.`);
   }
 }
 
