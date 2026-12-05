@@ -3,6 +3,7 @@ package main
 import (
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -50,10 +51,25 @@ func checkShortcut(path, expected string) (int, error) {
 	if err != nil {
 		return exitOS, err
 	}
-	if !strings.EqualFold(target, expected) {
+	if !sameShortcutTarget(target, expected) {
 		return exitMismatch, nil
 	}
 	return exitOK, nil
+}
+
+func sameShortcutTarget(target, expected string) bool {
+	if strings.EqualFold(target, expected) {
+		return true
+	}
+	if !filepath.IsAbs(target) || !strings.EqualFold(filepath.VolumeName(target), filepath.VolumeName(expected)) {
+		return false
+	}
+	actualFile, err := os.Stat(target)
+	if err != nil {
+		return false
+	}
+	expectedFile, err := os.Stat(expected)
+	return err == nil && os.SameFile(actualFile, expectedFile)
 }
 
 func shortcutTarget(path string) (string, error) {
@@ -98,6 +114,11 @@ func shortcutTarget(path string) (string, error) {
 	var target [32768]uint16
 	result, _, _ = syscall.SyscallN(link.methods.getPath, uintptr(unsafe.Pointer(link)),
 		uintptr(unsafe.Pointer(&target[0])), uintptr(len(target)), 0, 0)
+	if uint32(result) == sFalse || uint32(result) == 0 && target[0] == 0 {
+		const slgpRawPath = 4
+		result, _, _ = syscall.SyscallN(link.methods.getPath, uintptr(unsafe.Pointer(link)),
+			uintptr(unsafe.Pointer(&target[0])), uintptr(len(target)), 0, slgpRawPath)
+	}
 	if uint32(result) == sFalse {
 		return "", nil
 	}

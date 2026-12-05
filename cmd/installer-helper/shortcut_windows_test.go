@@ -51,7 +51,11 @@ func TestShortcutCommandExplicitPath(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "Most.lnk")
 	target := filepath.Join(dir, "Most.exe")
-	if err := os.WriteFile(target, nil, 0600); err != nil {
+	executable, err := os.ReadFile(filepath.Join(os.Getenv("SystemRoot"), "System32", "cmd.exe"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(target, executable, 0600); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("MOST_SHORTCUT_TEST_ROOT", dir)
@@ -66,7 +70,8 @@ $shortcut.Save()
 		t.Fatalf("create test shortcut: %v\n%s", err, output)
 	}
 	if code, err := run([]string{"shortcut", path, target}); code != exitOK || err != nil {
-		t.Fatalf("shortcut exit = %d (%v), want 0 for the installed target", code, err)
+		resolved, resolveErr := shortcutTarget(path)
+		t.Fatalf("shortcut exit = %d (%v), target %q (%v), want %q", code, err, resolved, resolveErr, target)
 	}
 }
 
