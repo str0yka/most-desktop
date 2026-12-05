@@ -187,11 +187,22 @@ function prepareWindowsLaunch() {
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 }
 
-    Start-Process -FilePath $env:MOST_EXECUTABLE -WorkingDirectory $env:MOST_APP_DIRECTORY -ArgumentList '.' -Verb RunAs
+    $launchOptions = @{
+      FilePath = $env:MOST_EXECUTABLE
+      WorkingDirectory = $env:MOST_APP_DIRECTORY
+      Verb = 'RunAs'
+    }
+    if ($env:MOST_APP_ARGUMENT) { $launchOptions.ArgumentList = $env:MOST_APP_ARGUMENT }
+    Start-Process @launchOptions
     exit 2
   `;
   const result = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command], {
-    env: { ...process.env, MOST_EXECUTABLE: process.execPath, MOST_APP_DIRECTORY: appDirectory },
+    env: {
+      ...process.env,
+      MOST_EXECUTABLE: process.execPath,
+      MOST_APP_DIRECTORY: usesAsar ? dirname(process.execPath) : appDirectory,
+      MOST_APP_ARGUMENT: usesAsar ? '' : '.',
+    },
     stdio: ['ignore', 'ignore', 'inherit'],
     windowsHide: true,
   });
@@ -206,7 +217,7 @@ if (usesAsar) {
   app.setPath('userData', userData);
 }
 
-const launch = process.platform === 'win32' && !usesAsar ? prepareWindowsLaunch() : 'ready';
+const launch = process.platform === 'win32' ? prepareWindowsLaunch() : 'ready';
 if (launch === 'relaunched') {
   app.exit(0);
 } else if (launch === 'failed') {

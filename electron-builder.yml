@@ -14,4 +14,4 @@ extraResources:
 publish: null
 win:
   icon: app/assets/most.ico
-  requestedExecutionLevel: requireAdministrator
+  requestedExecutionLevel: asInvoker
