@@ -23,43 +23,13 @@
 !macroend
 
 !macro MOST_OPTIONS_SHORTCUT_STATE LINK OUT
-  System::Store s
-  StrCpy $4 ${BST_UNCHECKED}
+  StrCpy ${OUT} ${BST_UNCHECKED}
   ${If} ${FileExists} "${LINK}"
-    System::Call 'ole32::CoInitialize(p 0) i .r0'
-    ${If} $0 == 0
-    ${OrIf} $0 == 1
-      System::Call 'ole32::CoCreateInstance(g "{00021401-0000-0000-C000-000000000046}", p 0, i 1, g "{000214F9-0000-0000-C000-000000000046}", *p .r1) i .r0'
-      ${If} $0 == 0
-        System::Call '$1->0(g "{0000010B-0000-0000-C000-000000000046}", *p .r2) i .r0'
-        ${If} $0 == 0
-          System::Call '$2->5(w "${LINK}", i 0) i .r0'
-          ${If} $0 == 0
-            System::Call '$1->3(w .r3, i ${NSIS_MAX_STRLEN}, p 0, i 0) i .r0'
-            ${If} $0 != 0
-            ${OrIf} $3 != "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-              System::Call '$1->3(w .r3, i ${NSIS_MAX_STRLEN}, p 0, i 4) i .r0'
-              StrCpy $5 $3 15
-              ${If} $0 == 0
-              ${AndIf} $5 == "%ProgramFiles%\"
-                StrCpy $3 $3 "" 14
-                StrCpy $3 "$PROGRAMFILES64$3"
-              ${EndIf}
-            ${EndIf}
-            ${If} $0 == 0
-            ${AndIf} $3 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
-              StrCpy $4 ${BST_CHECKED}
-            ${EndIf}
-          ${EndIf}
-          System::Call '$2->2()'
-        ${EndIf}
-        System::Call '$1->2()'
-      ${EndIf}
-      System::Call 'ole32::CoUninitialize()'
+    !insertmacro mostRunHelper 'shortcut "${LINK}" "$INSTDIR\${APP_EXECUTABLE_FILENAME}"'
+    ${If} $MostLocationStatus == 0
+      StrCpy ${OUT} ${BST_CHECKED}
     ${EndIf}
   ${EndIf}
-  System::Store 'p4 l'
-  Pop ${OUT}
 !macroend
 
 !macro MOST_OPTIONS_INIT

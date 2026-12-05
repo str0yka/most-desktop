@@ -152,9 +152,12 @@ if ((Test-Path -LiteralPath $startMenu) -or !(Test-Path -LiteralPath $desktop)) 
 }
 Confirm-Profile
 
+$shortcut.TargetPath = Join-Path $standardDir 'Most.exe'
+$shortcut.Save()
 if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet upgrade started Most.' }
 if ((Invoke-Installer $Setup) -ne 0) { throw 'Repeated installation failed.' }
 Confirm-Installation $standardDir
+if (!(Test-Path -LiteralPath $desktop)) { throw 'Repeat setup lost the desktop shortcut with an absolute target.' }
 if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet setup started Most.' }
 Confirm-Profile
 
