@@ -48,3 +48,42 @@ jobs:
           $pack = Join-Path $env:RUNNER_TEMP "Most пакет"
           Move-Item -LiteralPath 'dist/installer/win-unpacked' -Destination $pack
           & ../qa/.qa/check-installer.ps1 -VerifyWindow '../qa/.qa/check-window.cjs' -PackagedExe (Join-Path $pack 'Most.exe') -LegacyExe $legacyExe
+
+  installer:
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: qa
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: a9ea918905cd05f65fe71dbaf639272f4ec8b0d8
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: source/go.mod
+          cache-dependency-path: source/go.sum
+      - name: Exercise install, active-process guard, upgrade and removal
+        working-directory: source
+        env:
+          HUSKY: '0'
+        run: |
+          git rev-parse HEAD
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run dist:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $first = Join-Path $env:RUNNER_TEMP 'Most first setup.exe'
+          Copy-Item -Path 'dist/installer/*-win-x64-setup.exe' -Destination $first
+          npm version prerelease --preid test --no-git-tag-version --ignore-scripts
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run dist:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $second = (Get-ChildItem -Path 'dist/installer/Most-*-test.*-win-x64-setup.exe' -File).FullName
+          & ../qa/.qa/check-installer.ps1 -VerifyWindow '../qa/.qa/check-window.cjs' -Setup $first -Update $second
