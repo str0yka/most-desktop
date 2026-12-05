@@ -11,6 +11,7 @@ extraResources:
       - tunnel.exe
       - wintun.dll
       - Wintun-LICENSE.txt
+      - Go-LICENSES.txt
 publish: null
 win:
   icon: app/assets/most.ico

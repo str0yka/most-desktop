@@ -84,7 +84,7 @@ export function githubReleaseClient({ repository, token, fetcher = fetch }) {
     const { size } = await stat(file);
     return request(upload.href, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/zip', 'Content-Length': String(size) },
+      headers: { 'Content-Type': 'application/octet-stream', 'Content-Length': String(size) },
       body: createReadStream(file),
       duplex: 'half',
     }, { timeout: 600_000 });

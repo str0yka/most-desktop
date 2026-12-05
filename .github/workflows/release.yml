@@ -12,6 +12,10 @@ on:
       preview_run_id:
         description: ID of the successful Preview run when publishing
         type: string
+      unsigned:
+        description: Build an unsigned Preview or publish the approved unsigned 0.2.0 release
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -50,10 +54,18 @@ jobs:
 
       - name: Build and package Most for Windows x64
         run: |
-          npm run build
+          $unsigned = $env:MOST_UNSIGNED_RELEASE -eq 'true'
+          if ($unsigned) {
+            npm run dist:win
+          } else {
+            npm run dist:win -- --config.forceCodeSigning=true
+          }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          node scripts/package-windows.cjs "dist/release-preview/Most-${version}-win-x64.zip"
+          ./scripts/stage-windows-release.ps1 -UnsignedPreview:$unsigned
+        env:
+          MOST_UNSIGNED_RELEASE: ${{ inputs.unsigned }}
+          WIN_CSC_LINK: ${{ !inputs.unsigned && secrets.WIN_CSC_LINK || '' }}
+          WIN_CSC_KEY_PASSWORD: ${{ !inputs.unsigned && secrets.WIN_CSC_KEY_PASSWORD || '' }}
 
       - name: Generate the release preview
         run: |
@@ -63,11 +75,12 @@ jobs:
             Add-Content -Encoding utf8 $env:GITHUB_STEP_SUMMARY
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          MOST_UNSIGNED_RELEASE: ${{ inputs.unsigned }}
 
       - name: Save approved-release inputs
         uses: actions/upload-artifact@v7
         with:
-          name: most-release-preview
+          name: ${{ inputs.unsigned && 'most-unsigned-preview' || 'most-release-preview' }}
           path: dist/release-preview/
           if-no-files-found: error
           compression-level: 0
@@ -116,7 +129,7 @@ jobs:
         with:
           github-token: ${{ github.token }}
           run-id: ${{ inputs.preview_run_id }}
-          name: most-release-preview
+          name: ${{ inputs.unsigned && 'most-unsigned-preview' || 'most-release-preview' }}
           path: dist/release-preview
 
       - name: Publish the checked package and notes to GitHub Releases
@@ -124,3 +137,4 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ github.token }}
           PREVIEW_SHA: ${{ steps.preview.outputs.sha }}
+          MOST_UNSIGNED_RELEASE: ${{ inputs.unsigned }}

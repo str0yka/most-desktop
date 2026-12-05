@@ -1,6 +1,6 @@
 const { execFileSync } = require('node:child_process');
 const { createHash } = require('node:crypto');
-const { copyFile, mkdir, readFile, writeFile } = require('node:fs/promises');
+const { copyFile, mkdir, readFile, readdir, writeFile } = require('node:fs/promises');
 const { existsSync } = require('node:fs');
 const { join } = require('node:path');
 
@@ -12,6 +12,38 @@ const wintunZip = join(tools, 'wintun.zip');
 const wintunFolder = join(tools, 'wintun');
 const wintunURL = 'https://www.wintun.net/builds/wintun-0.14.1.zip';
 const wintunHash = '07c256185d6ee3652e09fa55c0b673e2624b565e02c4b9091c79ca7d2f24ef51';
+
+async function writeGoNotices(inspectGo, tunnel) {
+  const { GoVersion, Deps } = JSON.parse(inspectGo(['version', '-m', '-json', tunnel]));
+  const directories = new Map(
+    inspectGo(['list', '-m', '-f', '{{.Path}}|{{.Dir}}', ...Deps.map((module) => module.Path)])
+      .split(/\r?\n/u)
+      .map((line) => line.split('|')),
+  );
+  const proxyPath = (value) => value.replace(/[A-Z]/gu, (letter) => `!${letter.toLowerCase()}`);
+  const components = [
+    { name: `Go ${GoVersion}`, dir: inspectGo(['env', 'GOROOT']), source: `https://go.dev/dl/#${GoVersion}` },
+    ...Deps.map((module) => {
+      const { Path, Version } = module.Replace ?? module;
+      return {
+        name: `${Path} ${Version}`,
+        dir: directories.get(module.Path),
+        source: `https://proxy.golang.org/${proxyPath(Path)}/@v/${proxyPath(Version)}.zip`,
+      };
+    }),
+  ];
+
+  const notices = await Promise.all(components.map(async ({ name, dir, source }) => {
+    const files = (await readdir(dir, { withFileTypes: true }))
+      .filter((entry) => entry.isFile() && /^(LICENSE|LICENCE|COPYING|NOTICE|PATENTS|COPYRIGHT)([._-]|$)/iu.test(entry.name))
+      .map((entry) => entry.name).sort();
+    if (files.length === 0) throw new Error(`No license notices found for ${name}.`);
+    const texts = await Promise.all(files.map(async (file) =>
+      `${file}\n\n${(await readFile(join(dir, file), 'utf8')).trimEnd()}`));
+    return [name, `Source: ${source}`, ...texts].join('\n\n');
+  }));
+  await writeFile(join(dist, 'Go-LICENSES.txt'), `${notices.join('\n\n----------------------------------------\n\n')}\n`);
+}
 
 async function build() {
   if (process.platform !== 'win32' || process.arch !== 'x64') {
@@ -36,9 +68,9 @@ async function build() {
   await copyFile(join(wintunFolder, 'wintun', 'bin', 'amd64', 'wintun.dll'), join(dist, 'wintun.dll'));
   await copyFile(join(wintunFolder, 'wintun', 'LICENSE.txt'), join(dist, 'Wintun-LICENSE.txt'));
 
-  execFileSync(existsSync(go) ? go : 'go.exe', [
-    'build', '-trimpath', '-o', join(dist, 'tunnel.exe'), './cmd/tunnel',
-  ], {
+  const goCommand = existsSync(go) ? go : 'go.exe';
+  const tunnel = join(dist, 'tunnel.exe');
+  const goOptions = {
     cwd: root,
     env: {
       ...process.env,
@@ -49,8 +81,12 @@ async function build() {
       GOCACHE: process.env.GOCACHE || join(tools, 'go-cache'),
       GOPATH: process.env.GOPATH || join(tools, 'go-path'),
     },
-    stdio: 'inherit',
-  });
+  };
+  execFileSync(goCommand, ['build', '-trimpath', '-o', tunnel, './cmd/tunnel'], { ...goOptions, stdio: 'inherit' });
+  if (process.argv.includes('--notices')) {
+    const inspectGo = (args) => execFileSync(goCommand, args, { ...goOptions, encoding: 'utf8' }).trim();
+    await writeGoNotices(inspectGo, tunnel);
+  }
 }
 
 build().catch((error) => {
