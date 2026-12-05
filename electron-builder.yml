@@ -21,5 +21,8 @@ nsis:
   perMachine: true
   runAfterFinish: false
   createDesktopShortcut: false
+  installerLanguages:
+    - en_US
+    - ru_RU
   include: build/installer.nsh
   artifactName: Most-${version}-win-${arch}-setup.${ext}

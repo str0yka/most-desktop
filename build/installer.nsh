@@ -1,3 +1,5 @@
+!include "${PROJECT_DIR}\build\most-location.nsh"
+
 !define MOST_RESTART_MANAGER_FILES_IN_USE 234
 
 !macro defineMostProcessCheck PREFIX
@@ -33,9 +35,9 @@
     ${EndIf}
     ${IfNot} ${Silent}
       ${If} $0 == ${MOST_RESTART_MANAGER_FILES_IN_USE}
-        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "Close Most and wait for the VPN to disconnect. Then select Retry." IDRETRY Retry
+        MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "$(MostCloseBeforeChanging)" IDRETRY Retry
       ${Else}
-        MessageBox MB_OK|MB_ICONSTOP "Setup could not check whether Most is running. Windows error: $0."
+        MessageBox MB_OK|MB_ICONSTOP "$(MostCannotCheckRunning)"
       ${EndIf}
     ${EndIf}
     SetErrorLevel 2
@@ -44,6 +46,7 @@
 !macroend
 
 !macro customHeader
+  !insertmacro defineMostLocation
   !ifdef BUILD_UNINSTALLER
     !insertmacro defineMostProcessCheck un.
   !else
@@ -53,25 +56,28 @@
 
 !macro customCheckAppRunning
   !ifdef BUILD_UNINSTALLER
+    ${If} ${Silent}
+      Call un.MostUseRegisteredLocation
+    ${Else}
+      Call un.MostCheckLocation
+    ${EndIf}
     Call un.RequireMostClosed
   !else
     Call RequireMostClosed
+    Call MostPrepareLocation
     !include "${PROJECT_DIR}\build\machine-upgrade.nsh"
   !endif
 !macroend
 
-!macro requireMostInstallDirectory
-  ${If} $INSTDIR != "$PROGRAMFILES64\${APP_FILENAME}"
-    MessageBox MB_OK|MB_ICONSTOP "Most must be installed in $PROGRAMFILES64\${APP_FILENAME}." /SD IDOK
-    SetErrorLevel 2
-    Quit
-  ${EndIf}
+!macro customWelcomePage
+  Page custom MostInstallPage MostInstallPageLeave
 !macroend
 
 !macro customInit
-  !insertmacro requireMostInstallDirectory
+  Call MostInitializeLocation
 !macroend
 
 !macro customUnInit
-  !insertmacro requireMostInstallDirectory
+  Call un.MostUseRegisteredLocation
+  Call un.MostCheckLocation
 !macroend
