@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"testing"
+	"time"
 
 	"tunnelvpn/internal/subscription"
 )
@@ -57,7 +58,7 @@ func TestLatencyIsScopedAndClearsOnlyAfterSuccessfulRefresh(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		return app.completeSubscription(<-result)
+		return app.completeSubscription(<-result, time.Now().UTC())
 	}
 	if err := refresh(one.ID); err == nil {
 		t.Fatal("expected the provider to reject the request")
@@ -139,7 +140,7 @@ func TestCheckAllLatencyReconcilesSubscriptionChanges(t *testing.T) {
 	attachTestLatencyRun(t, &app)
 	if err := app.completeSubscription(subscriptionDownload{
 		profileID: one.ID, url: one.URL, data: subscription.Profile{Servers: one.Servers},
-	}); err != nil {
+	}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	targets := app.pendingLatencyTargets(progress)
@@ -160,7 +161,7 @@ func TestCheckAllLatencyReconcilesSubscriptionChanges(t *testing.T) {
 	attachTestLatencyRun(t, &app)
 	if err := app.completeSubscription(subscriptionDownload{
 		url: "https://new.example/list", data: subscription.Profile{Servers: one.Servers},
-	}); err != nil {
+	}, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	targets = app.pendingLatencyTargets(progress)
