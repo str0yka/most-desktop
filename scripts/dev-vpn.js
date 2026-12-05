@@ -15,16 +15,19 @@
       latency: { status: 'unavailable' },
     },
   ];
-  function makeSubscription(id, name, description) {
+  function makeSubscription(id, name, description, links = {}) {
     return {
       id,
       name,
       description,
+      hasWebsiteURL: Boolean(links.website),
+      hasSupportURL: Boolean(links.support),
       servers: fixtures.map(({ server }) => ({ ...server, id: `${id}:${server.id}` })),
     };
   }
 
-  const sample = makeSubscription('demo', 'Most demo', 'Sample servers for the browser preview.');
+  const sampleLinks = { website: 'https://most.example/', support: 'https://support.most.example/' };
+  const sample = makeSubscription('demo', 'Most demo', 'Sample servers for the browser preview.', sampleLinks);
   const sources = new Map([[sample.id, 'https://most.example/subscription']]);
   const subscribers = new Set();
   let state = { status: 'disconnected', subscriptions: [sample], selectedId: sample.servers[0].id };
@@ -124,6 +127,11 @@
       const url = sources.get(id);
       if (!url) throw new Error('This subscription has no saved URL.');
       await navigator.clipboard.writeText(url);
+    },
+    async openSubscriptionLink(id, kind) {
+      const url = id === sample.id && sampleLinks[kind];
+      if (typeof url !== 'string') throw new Error('The subscription link is unavailable.');
+      window.open(url, '_blank', 'noopener,noreferrer');
     },
     async removeSubscription(id, allowDisconnect) {
       const subscription = state.subscriptions.find((entry) => entry.id === id);

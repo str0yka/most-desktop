@@ -271,6 +271,13 @@ body[data-layout='glass'] .most-app .subscription-card > .next-server-list {
   }
 }
 
+.subscription-metadata {
+  color: var(--next-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .subscription-description {
   margin: 3px 0 5px;
   padding: 8px 9px;
@@ -280,13 +287,39 @@ body[data-layout='glass'] .most-app .subscription-card > .next-server-list {
   font-size: 13px;
   line-height: 1.4;
   overflow-wrap: anywhere;
-  white-space: pre-line;
+  white-space: pre-wrap;
+}
+
+.subscription-description::after {
+  content: '';
+  display: inline-block;
 }
 
 .subscription-error {
   margin: 4px 0 6px;
   color: var(--next-muted);
   font-size: 12px;
+}
+
+.subscription-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.subscription-links button {
+  min-block-size: 24px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--next-muted);
+  font: inherit;
+  font-size: 12px;
+  text-decoration: underline;
+}
+
+.subscription-links button:hover {
+  color: var(--next-ink);
 }
 
 .subscription-menu {

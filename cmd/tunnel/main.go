@@ -60,6 +60,7 @@ type request struct {
 	Value           string `json:"value"`
 	URL             string `json:"url"`
 	AllowDisconnect bool   `json:"allowDisconnect"`
+	LinkKind        string `json:"linkKind"`
 }
 
 type message struct {
@@ -200,6 +201,12 @@ func runController(path string, stdin io.Reader, stdout io.Writer, now func() ti
 			switch input.Method {
 			case "getSubscriptionURL":
 				url, err := app.subscriptionURL(input.Value)
+				if err := reply(message{ID: input.ID, SubscriptionURL: url}, err); err != nil {
+					return err
+				}
+				continue
+			case "getSubscriptionLink":
+				url, err := app.subscriptionLink(input.Value, input.LinkKind)
 				if err := reply(message{ID: input.ID, SubscriptionURL: url}, err); err != nil {
 					return err
 				}
