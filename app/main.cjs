@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, ipcMain, protocol } = require('electron');
+const { app, BrowserWindow, clipboard, ipcMain, protocol, shell } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
 const { mkdirSync } = require('node:fs');
 const { readFile } = require('node:fs/promises');
@@ -28,6 +28,7 @@ const assets = new Map([
 const methodsWithoutValue = new Set(['getState', 'connect', 'disconnect', 'checkAllLatency']);
 const methodsWithValue = new Set([
   'importSubscription', 'refreshSubscription', 'removeSubscription', 'copySubscriptionURL', 'selectServer', 'switchServer', 'checkLatency',
+  'openSubscriptionLink',
 ]);
 let window;
 let worker;
@@ -90,7 +91,7 @@ class Worker {
         return;
       }
       const pending = this.pending.get(message.id);
-      if (pending?.method === 'getSubscriptionURL') {
+      if (pending?.method === 'getSubscriptionURL' || pending?.method === 'getSubscriptionLink') {
         this.pending.delete(message.id);
         pending.resolve({ subscriptionURL: message.subscriptionURL, error: message.error });
         return;
@@ -141,6 +142,21 @@ async function copySubscriptionURL(id) {
     return {};
   } catch {
     return { error: 'Could not copy the subscription URL.' };
+  }
+}
+
+async function openSubscriptionLink(id, kind) {
+  const { subscriptionURL, error } = await worker.request('getSubscriptionLink', id, { linkKind: kind });
+  if (error) return { error };
+  const address = typeof subscriptionURL === 'string' ? URL.parse(subscriptionURL) : null;
+  if (!address?.hostname || !/^https?:\/\//i.test(subscriptionURL) || address.username || address.password) {
+    return { error: 'The subscription link is unavailable.' };
+  }
+  try {
+    await shell.openExternal(address.href);
+    return {};
+  } catch {
+    return { error: 'Could not open the subscription link.' };
   }
 }
 
@@ -233,14 +249,17 @@ if (launch === 'relaunched') {
     worker = new Worker((snapshot) => window?.webContents.send('vpn:state', snapshot));
     ipcMain.handle('vpn:request', (event, method, value, detail) => {
       const needsValue = methodsWithValue.has(method);
-      if (event.sender !== window?.webContents || event.senderFrame?.url !== windowURL ||
+      if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame ||
+          event.senderFrame?.url !== windowURL ||
           (!needsValue && !methodsWithoutValue.has(method))) {
         return { error: 'Unknown VPN command.' };
       }
       if (needsValue ? typeof value !== 'string' || value.length > 8192 : value !== undefined) {
         return { error: 'Check the subscription URL or choose a server from the list.' };
       }
-      if (detail === undefined) {
+      if (method === 'openSubscriptionLink') {
+        if (detail === 'website' || detail === 'support') return openSubscriptionLink(value, detail);
+      } else if (detail === undefined) {
         if (method === 'copySubscriptionURL') return copySubscriptionURL(value);
         return worker.request(method, value);
       }

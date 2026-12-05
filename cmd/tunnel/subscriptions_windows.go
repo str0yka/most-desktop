@@ -222,6 +222,27 @@ func (app *controller) subscriptionURL(id string) (string, error) {
 	return url, nil
 }
 
+func (app *controller) subscriptionLink(id, kind string) (string, error) {
+	index := app.profileIndex(id)
+	if index < 0 {
+		return "", errors.New("This subscription is no longer available.")
+	}
+	metadata := app.profiles[index].Metadata
+	var address string
+	switch kind {
+	case "website":
+		address = metadata.WebsiteURL
+	case "support":
+		address = metadata.SupportURL
+	default:
+		return "", errors.New("Unknown subscription link.")
+	}
+	if address == "" {
+		return "", errors.New("The subscription link is unavailable.")
+	}
+	return address, nil
+}
+
 func (app *controller) profileIndex(id string) int {
 	return slices.IndexFunc(app.profiles, func(item profile) bool { return item.ID == id })
 }

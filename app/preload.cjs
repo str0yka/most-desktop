@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('vpn', {
   refreshSubscription: (id, url) => request('refreshSubscription', id, url),
   removeSubscription: (id, allowDisconnect) => request('removeSubscription', id, allowDisconnect),
   copySubscriptionURL: (id) => request('copySubscriptionURL', id),
+  openSubscriptionLink: (id, kind) => request('openSubscriptionLink', id, kind),
   selectServer: (id) => request('selectServer', id),
   switchServer: (id) => request('switchServer', id),
   connect: () => request('connect'),
