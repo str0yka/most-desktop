@@ -29,16 +29,13 @@
     System::Call 'ole32::CoInitialize(p 0) i .r0'
     ${If} $0 == 0
     ${OrIf} $0 == 1
-      ; CLSID_ShellLink, IID_IShellLinkW
       System::Call 'ole32::CoCreateInstance(g "{00021401-0000-0000-C000-000000000046}", p 0, i 1, g "{000214F9-0000-0000-C000-000000000046}", *p .r1) i .r0'
       ${If} $0 == 0
-        ; QueryInterface(IID_IPersistFile) and Load(STGM_READ).
         System::Call '$1->0(g "{0000010B-0000-0000-C000-000000000046}", *p .r2) i .r0'
         ${If} $0 == 0
           System::Call '$2->5(w "${LINK}", i 0) i .r0'
           ${If} $0 == 0
-            ; GetPath(SLGP_RAWPATH) reads the target without resolving the link.
-            System::Call '$1->3(w .r3, i ${NSIS_MAX_STRLEN}, p 0, i 4) i .r0'
+            System::Call '$1->3(w .r3, i ${NSIS_MAX_STRLEN}, p 0, i 0) i .r0'
             ${If} $0 == 0
             ${AndIf} $3 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
               StrCpy $4 ${BST_CHECKED}
@@ -115,7 +112,6 @@
   ${Else}
     !insertmacro MOST_OPTIONS_REMOVE_SHORTCUT "$newDesktopLink"
   ${EndIf}
-  System::Call 'shell32::SHChangeNotify(i 0x08000000, i 0, p 0, p 0)'
 !macroend
 
 !macro MOST_OPTIONS_UNINSTALL
