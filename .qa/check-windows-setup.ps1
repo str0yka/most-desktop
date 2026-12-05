@@ -15,10 +15,14 @@ $unexpectedDir = Join-Path $env:ProgramFiles 'Most Override Test'
 $profile = Join-Path $env:APPDATA 'tunnel-vpn\profiles.bin'
 $startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Most.lnk'
 $evidence = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'most-installer-evidence')
-$mostRegistry = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall'
+$appGuid = '4e282ccd-98f2-54a6-beaf-e7e3a5454c72'
+$installKey = "HKLM:\SOFTWARE\$appGuid"
+$uninstallKey = "HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\$appGuid"
 
 function Find-MostRegistration {
-  Get-ItemProperty -Path "$mostRegistry\*" | Where-Object DisplayName -CEQ 'Most'
+  if (Test-Path -LiteralPath $uninstallKey) {
+    Get-ItemProperty -LiteralPath $uninstallKey
+  }
 }
 
 function Invoke-Installer([string] $File, [string] $Arguments = '/S') {
@@ -37,9 +41,8 @@ function Invoke-QuietRemoval([string] $Directory) {
 }
 
 function Confirm-Installation([string] $Directory) {
-  $registered = @(Find-MostRegistration)
-  if ($registered.Count -ne 1 -or $registered[0].UninstallString -notmatch '^"([^"]+)"' -or
-    (Split-Path -Parent $Matches[1]) -ne $Directory -or
+  $registered = Find-MostRegistration
+  if (!$registered -or (Get-ItemProperty -LiteralPath $installKey).InstallLocation.TrimEnd('\') -ne $Directory -or
     -not (Test-Path -LiteralPath (Join-Path $Directory 'Most.exe') -PathType Leaf)) {
     throw "Expected a single machine installation at $Directory"
   }
@@ -75,7 +78,7 @@ Confirm-Installation $standardDir
 if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet setup started Most.' }
 Confirm-Profile
 
-if ((Invoke-QuietRemoval $standardDir) -ne 0 -or (Find-MostRegistration) -or
+if ((Invoke-QuietRemoval $standardDir) -ne 0 -or (Find-MostRegistration) -or (Test-Path -LiteralPath $installKey) -or
   (Test-Path -LiteralPath (Join-Path $standardDir 'Most.exe')) -or (Test-Path -LiteralPath $startMenu)) {
   throw 'Quiet removal did not remove the application, registration and shortcut.'
 }
