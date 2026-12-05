@@ -28,6 +28,9 @@ async function verify() {
         method: 'Runtime.evaluate',
         params: {
           expression: `(async () => {
+            for (let attempt = 0; attempt < 30 && (document.readyState !== 'complete' || !window.vpn?.getState); attempt++) {
+              await new Promise((resolve) => setTimeout(resolve, 200));
+            }
             const snapshot = await window.vpn.getState();
             const flag = await fetch('tunnel://app/flags/fi.svg');
             ${mode === 'connect' ? "await window.vpn.connect();" : ""}
@@ -41,7 +44,7 @@ async function verify() {
         const reply = JSON.parse(data);
         if (reply.id === 1) {
           clearTimeout(timeout);
-          if (reply.result?.exceptionDetails) reject(new Error(JSON.stringify(reply.result.exceptionDetails)));
+          if (reply.error || reply.result?.exceptionDetails) reject(new Error(JSON.stringify(reply.error ?? reply.result.exceptionDetails)));
           else resolve(reply.result?.result?.value);
         }
       });

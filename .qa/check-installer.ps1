@@ -11,16 +11,16 @@ if (-not ([Security.Principal.WindowsPrincipal] [Security.Principal.WindowsIdent
   throw 'Use an elevated disposable Windows runner.'
 }
 
-$profile = Join-Path $env:APPDATA 'tunnel-vpn/profiles.bin'
-if (Test-Path -LiteralPath $profile) {
+$fixturePath = Join-Path $env:APPDATA 'tunnel-vpn/profiles.bin'
+if (Test-Path -LiteralPath $fixturePath) {
   throw 'The disposable Windows profile must start empty.'
 }
-New-Item -ItemType Directory -Force -Path (Split-Path -Parent $profile) | Out-Null
+New-Item -ItemType Directory -Force -Path (Split-Path -Parent $fixturePath) | Out-Null
 $fixture = '{"subscriptions":[{"id":"smoke","name":"Installer Smoke","servers":[{"id":"one","name":"Helsinki","config":{"protocol":"freedom"}}]}],"selectedId":"smoke:one"}'
 $plain = [Text.Encoding]::UTF8.GetBytes($fixture)
 $data = [Security.Cryptography.ProtectedData]::Protect($plain, $null, [Security.Cryptography.DataProtectionScope]::CurrentUser)
-[IO.File]::WriteAllBytes($profile, $data)
-$profileHash = (Get-FileHash -LiteralPath $profile).Hash
+[IO.File]::WriteAllBytes($fixturePath, $data)
+$profileHash = (Get-FileHash -LiteralPath $fixturePath).Hash
 $port = 49211
 
 function Invoke-Setup([string] $File) {
@@ -32,12 +32,17 @@ function Invoke-Setup([string] $File) {
 }
 
 function Start-Most([string] $File) {
+  Write-Host "Launching $File"
   Start-Process -FilePath $File -ArgumentList "--remote-debugging-port=$port" -PassThru
 }
 
 function Confirm-Window([string] $Mode) {
-  node $VerifyWindow $port $Mode
-  if ($LASTEXITCODE -ne 0) { throw "Most window verification failed (exit $LASTEXITCODE)." }
+  for ($attempt = 0; $attempt -lt 3; $attempt++) {
+    node $VerifyWindow $port $Mode
+    if ($LASTEXITCODE -eq 0) { return }
+    Start-Sleep -Milliseconds 500
+  }
+  throw "Most window verification failed (exit $LASTEXITCODE)."
 }
 
 function Close-Most($Process, [string] $Exe) {
@@ -61,7 +66,7 @@ if ($PackagedExe) {
   $app = Start-Most $PackagedExe
   Confirm-Window
   Close-Most $app $PackagedExe
-  if ((Get-FileHash -LiteralPath $profile).Hash -ne $profileHash) { throw 'Packaged launch overwrote the profile.' }
+  if ((Get-FileHash -LiteralPath $fixturePath).Hash -ne $profileHash) { throw 'Packaged launch overwrote the profile.' }
   Write-Output 'Packaged application rendered assets and opened the existing DPAPI profile.'
   return
 }
@@ -93,7 +98,7 @@ $uninstaller = (Get-ChildItem -LiteralPath (Split-Path -Parent $exe) -Filter '*U
 if ((Invoke-Setup $uninstaller) -ne 0 -or (Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $shortcut)) {
   throw 'Uninstall did not remove the application and shortcut.'
 }
-if ((Get-FileHash -LiteralPath $profile).Hash -ne $profileHash) { throw 'Upgrade or uninstall changed the user profile.' }
+if ((Get-FileHash -LiteralPath $fixturePath).Hash -ne $profileHash) { throw 'Upgrade or uninstall changed the user profile.' }
 if ((Invoke-Setup $Update) -ne 0) { throw 'Reinstall failed.' }
 $app = Start-Most $exe
 Confirm-Window
