@@ -260,8 +260,15 @@ body[data-layout='glass'] .most-app .subscription-card > .next-server-list {
   }
 }
 
-.refresh-subscription[aria-busy='true'] svg {
+.refresh-subscription[aria-busy='true'] > svg {
   color: var(--next-accent);
+  animation: subscription-icon-spin 800ms linear infinite;
+}
+
+@keyframes subscription-icon-spin {
+  to {
+    transform: rotate(1turn);
+  }
 }
 
 .subscription-metadata {
@@ -361,23 +368,37 @@ body[data-layout='glass'] .most-app .subscription-card > .next-server-list {
   background: var(--next-hover);
 }
 
-.copy-feedback {
+.subscription-notice {
   position: absolute;
   z-index: 1;
   inset-inline-end: 12px;
   inset-block-end: 12px;
   max-inline-size: calc(100% - 24px);
   margin: 0;
-  padding: 6px 10px;
-  border-radius: 8px;
-  background: var(--subscription-glass-overlay);
-  color: var(--next-ink);
   font-size: 13px;
   pointer-events: none;
 }
 
-.copy-feedback:empty {
-  padding: 0;
+.subscription-notice > span {
+  display: block;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: var(--subscription-glass-overlay);
+  color: var(--next-ink);
+  overflow-wrap: anywhere;
+}
+
+.subscription-notice > .subscription-notice-error {
+  background: #42262a;
+  color: #ff9a9f;
+  animation: subscription-notice-enter 180ms ease-out;
+}
+
+@keyframes subscription-notice-enter {
+  from {
+    opacity: 0;
+    transform: translateX(100%);
+  }
 }
 
 #delete-confirmation {
@@ -538,7 +559,9 @@ body[data-layout='glass'] .most-app .next-server:has(.next-latency[data-status='
     transition: none;
   }
 
-  .subscription-control[data-pulse][aria-busy='true'] > svg {
+  .subscription-control[data-pulse][aria-busy='true'] > svg,
+  .refresh-subscription[aria-busy='true'] > svg,
+  .subscription-notice > .subscription-notice-error {
     animation: none;
   }
 

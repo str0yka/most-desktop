@@ -33,6 +33,16 @@ const methodsWithValue = new Set([
 let window;
 let worker;
 let quitting = false;
+let rendererReady = false;
+const pendingRefreshFailures = [];
+
+function publishSnapshot(snapshot) {
+  if (rendererReady) {
+    window.webContents.send('vpn:state', snapshot);
+  } else if (snapshot.subscriptionRefresh?.error) {
+    pendingRefreshFailures.push(snapshot);
+  }
+}
 
 async function serveAsset({ url, method }) {
   if (method !== 'GET') return new Response(null, { status: 404 });
@@ -67,6 +77,14 @@ class Worker {
     const fail = () => {
       if (this.unavailable || quitting) return;
       this.unavailable = true;
+      const { refreshingSubscriptionId, subscriptions } = this.state;
+      const hasRefreshRequest = [...this.pending.values()].some(({ method, value }) =>
+        method === 'refreshSubscription' && value === refreshingSubscriptionId);
+      const subscriptionRefresh = refreshingSubscriptionId && !hasRefreshRequest ? {
+        subscriptionId: refreshingSubscriptionId,
+        name: subscriptions.find(({ id }) => id === refreshingSubscriptionId)?.name,
+        error: workerError,
+      } : undefined;
       for (const { resolve } of this.pending.values()) resolve({ error: workerError });
       this.pending.clear();
       this.state = {
@@ -74,9 +92,10 @@ class Worker {
         status: 'error',
         connectedAt: undefined,
         error: workerError,
+        refreshingSubscriptionId: undefined,
         latency: this.state.latency?.running ? undefined : this.state.latency,
       };
-      onState({ revision: ++this.revision, state: this.state, workerUnavailable: true });
+      onState({ revision: ++this.revision, state: this.state, workerUnavailable: true, subscriptionRefresh });
     };
     this.child.on('error', fail);
     this.child.on('close', fail);
@@ -100,6 +119,7 @@ class Worker {
       if (message.state) {
         this.state = message.state;
         snapshot = { revision: ++this.revision, state: this.state, reply: Boolean(message.id) };
+        if (message.subscriptionRefresh) snapshot.subscriptionRefresh = message.subscriptionRefresh;
         onState(snapshot);
       } else if (message.latencyUpdate) {
         onState({ revision: ++this.revision, latencyUpdate: message.latencyUpdate });
@@ -115,7 +135,7 @@ class Worker {
     if (this.unavailable || quitting) return Promise.resolve({ error: workerError });
     const id = ++this.requestId;
     return new Promise((resolve) => {
-      this.pending.set(id, { method, resolve });
+      this.pending.set(id, { method, value, resolve });
       this.child.stdin.write(`${JSON.stringify({ id, method, value, ...options })}\n`);
     });
   }
@@ -184,10 +204,16 @@ function showWindow() {
       nodeIntegration: false,
     },
   });
+  window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) rendererReady = false;
+  });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.once('ready-to-show', () => window?.show());
-  window.on('closed', () => { window = undefined; });
+  window.on('closed', () => {
+    rendererReady = false;
+    window = undefined;
+  });
   window.loadURL(windowURL);
 }
 
@@ -246,7 +272,13 @@ if (launch === 'relaunched') {
   });
   app.whenReady().then(() => {
     protocol.handle('tunnel', serveAsset);
-    worker = new Worker((snapshot) => window?.webContents.send('vpn:state', snapshot));
+    worker = new Worker(publishSnapshot);
+    ipcMain.on('vpn:state-ready', (event) => {
+      if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame ||
+          event.senderFrame?.url !== windowURL || rendererReady) return;
+      rendererReady = true;
+      for (const snapshot of pendingRefreshFailures.splice(0)) publishSnapshot(snapshot);
+    });
     ipcMain.handle('vpn:request', (event, method, value, detail) => {
       const needsValue = methodsWithValue.has(method);
       if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame ||

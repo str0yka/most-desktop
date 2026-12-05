@@ -50,6 +50,16 @@
     for (const callback of subscribers) callback(snapshot);
   }
 
+  function finishRefresh(subscriptionId, name, error) {
+    const result = {
+      ...update(error ? {} : { refreshingSubscriptionId: undefined }),
+      reply: true,
+      subscriptionRefresh: { subscriptionId, name, ...(error ? { error } : {}) },
+    };
+    notify(result);
+    return result;
+  }
+
   function transition([status, ...remaining], changes = {}) {
     clearTimeout(connectionTimer);
     if (remaining.length) {
@@ -104,9 +114,14 @@
     },
     async refreshSubscription(id, url) {
       const subscription = state.subscriptions.find((entry) => entry.id === id);
-      if (!subscription) throw new Error('This subscription is no longer available.');
+      if (!subscription) return finishRefresh(id, '', 'This subscription is no longer available.');
+      if (state.refreshingSubscriptionId) {
+        return finishRefresh(id, subscription.name, 'Wait for the current subscription download to finish.');
+      }
+      notify(update({ refreshingSubscriptionId: id }));
+      await new Promise((resolve) => setTimeout(resolve, 600));
       if (url) sources.set(id, url);
-      return update({ subscriptions: [...state.subscriptions] });
+      return finishRefresh(id, subscription.name);
     },
     async copySubscriptionURL(id) {
       const url = sources.get(id);

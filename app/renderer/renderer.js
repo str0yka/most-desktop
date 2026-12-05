@@ -17,7 +17,7 @@ const importButton = document.querySelector('#import-button');
 const importError = document.querySelector('#subscription-error');
 const subscriptionEmpty = document.querySelector('#subscription-empty');
 const subscriptionList = document.querySelector('#subscription-list');
-const copyFeedback = document.querySelector('[data-copy-status]');
+const subscriptionNotice = document.querySelector('[data-subscription-notice]');
 const latencyAnnouncement = document.querySelector('#latency-announcement');
 const serverError = document.querySelector('#server-error');
 const cardTemplate = document.querySelector('#subscription-card');
@@ -49,6 +49,7 @@ const latencyDescriptions = {
 const errors = { connection: '', import: '', select: '', latency: '' };
 const cards = new Map();
 const serverRows = new Map();
+const subscriptionNotices = [];
 let state = null;
 let revision = -1;
 let workerUnavailable = false;
@@ -58,7 +59,7 @@ let latencyRequestButton = null;
 let latencyRunServerIDs = null;
 let importTarget = null;
 let deleteTarget = null;
-let copyFeedbackTimer;
+let subscriptionNoticeTimer;
 let nextElementId = 0;
 
 function show(element, message) {
@@ -351,10 +352,9 @@ function renderCards(subscriptions, canManage, canSelect, pingDisabled) {
     card.support.hidden = !subscription.hasSupportURL;
     card.links.hidden = card.website.hidden && card.support.hidden;
 
-    const task = subscriptionTask?.id === card.id ? subscriptionTask.kind : null;
     renderPingButton(card.ping, pingDisabled || !subscription.servers.length, card.id);
-    card.refresh.disabled = !canManage || Boolean(subscriptionTask);
-    card.refresh.setAttribute('aria-busy', String(task === 'refresh'));
+    card.refresh.disabled = !canManage || Boolean(subscriptionTask || state?.refreshingSubscriptionId);
+    card.refresh.setAttribute('aria-busy', String(state?.refreshingSubscriptionId === card.id));
     card.more.disabled = !canManage || Boolean(subscriptionTask);
     card.copy.setAttribute('aria-disabled', String(Boolean(subscription.needsURL)));
     card.copy.title = subscription.needsURL ? 'Refresh with the original subscription link to enable copying.' : '';
@@ -387,8 +387,8 @@ function closeImport() {
 
 function renderImport(canManage) {
   const open = importTarget !== null;
-  const loading = open && subscriptionTask?.kind === (importTarget ? 'refresh' : 'import') &&
-    subscriptionTask.id === importTarget;
+  const loading = open && subscriptionTask === 'import';
+  const busy = Boolean(subscriptionTask || (importTarget && state?.refreshingSubscriptionId));
   const action = importTarget ? 'Refresh subscription' : 'Add subscription';
   const triggerLabel = open ? 'Close subscription form' : 'Add subscription';
   subscriptionTrigger.setAttribute('aria-label', triggerLabel);
@@ -400,11 +400,11 @@ function renderImport(canManage) {
   inlineImport.inert = !open;
   importTitle.textContent = action;
   subscriptionUrl.disabled = !open;
-  subscriptionUrl.readOnly = Boolean(subscriptionTask);
+  subscriptionUrl.readOnly = busy;
   subscriptionUrl.setAttribute('aria-invalid', String(Boolean(errors.import)));
   subscriptionForm.setAttribute('aria-busy', String(loading));
-  importButton.disabled = !canManage || !open || Boolean(subscriptionTask) || !subscriptionUrl.value.trim();
-  importButton.textContent = loading ? (importTarget ? 'Refreshing subscription…' : 'Loading subscription…') : action;
+  importButton.disabled = !canManage || !open || busy || !subscriptionUrl.value.trim();
+  importButton.textContent = loading ? 'Loading subscription…' : action;
   show(importError, errors.import);
 }
 
@@ -449,6 +449,32 @@ function errorMessage(error, fallback) {
   return message || fallback;
 }
 
+function showNextSubscriptionNotice() {
+  const notice = subscriptionNotices.shift();
+  if (!notice) {
+    subscriptionNotice.replaceChildren();
+    return;
+  }
+  const text = document.createElement('span');
+  text.classList.toggle('subscription-notice-error', notice.error);
+  text.textContent = notice.message;
+  subscriptionNotice.replaceChildren(text);
+  subscriptionNoticeTimer = window.setTimeout(() => {
+    subscriptionNoticeTimer = undefined;
+    showNextSubscriptionNotice();
+  }, 2500);
+}
+
+function showSubscriptionNotice(message, error = false) {
+  subscriptionNotices.push({ message, error });
+  if (!subscriptionNoticeTimer) showNextSubscriptionNotice();
+}
+
+function showRefreshFailure({ subscriptionId, name, error }) {
+  const label = name || findSubscription(subscriptionId)?.name || 'subscription';
+  showSubscriptionNotice(`Could not refresh “${label}”.${error ? ` ${error}` : ''}`, true);
+}
+
 async function copySubscriptionURL(id) {
   let message = 'Subscription URL copied.';
   try {
@@ -456,9 +482,7 @@ async function copySubscriptionURL(id) {
   } catch (error) {
     message = errorMessage(error, 'Could not copy the subscription URL.');
   }
-  window.clearTimeout(copyFeedbackTimer);
-  copyFeedback.textContent = message;
-  copyFeedbackTimer = window.setTimeout(() => { copyFeedback.textContent = ''; }, 2500);
+  showSubscriptionNotice(message);
 }
 
 async function openSubscriptionLink(id, kind) {
@@ -511,12 +535,14 @@ async function runConnection(kind, action, fallback) {
   }
 }
 
-async function runSubscription(id, kind, action, reportError, onSuccess) {
-  subscriptionTask = { id, kind };
+async function runSubscription(kind, action, reportError, onSuccess) {
+  subscriptionTask = kind;
   render();
 
   try {
-    applySnapshot(await action());
+    const snapshot = await action();
+    applySnapshot(snapshot);
+    if (snapshot.subscriptionRefresh?.error) return false;
     onSuccess?.();
     return true;
   } catch (error) {
@@ -590,10 +616,15 @@ async function refreshSubscription(id) {
     openImport(id);
     return;
   }
-  await runSubscription(id, 'refresh', () => vpnClient.refreshSubscription(id), (error) => {
-    card.message = errorMessage(error, 'Could not refresh the subscription.');
-  });
+  await runRefresh(id);
   if (document.activeElement === document.body) card.refresh.focus({ preventScroll: true });
+}
+
+function runRefresh(id, url, onSuccess) {
+  const name = findSubscription(id)?.name;
+  return runSubscription('refresh', () => vpnClient.refreshSubscription(id, url), (error) => {
+    showRefreshFailure({ subscriptionId: id, name, error: errorMessage(error, '') });
+  }, onSuccess);
 }
 
 function confirmRemoval(id) {
@@ -620,7 +651,7 @@ deleteDialog.addEventListener('close', async () => {
   }
   if (card.more.disabled) return;
   card.message = '';
-  const deleted = await runSubscription(card.id, 'remove',
+  const deleted = await runSubscription('remove',
     () => vpnClient.removeSubscription(card.id, target.active), (error) => {
       card.message = errorMessage(error, 'Could not delete the subscription.');
     });
@@ -670,10 +701,9 @@ subscriptionForm.addEventListener('submit', async (event) => {
   errors.import = '';
   const id = importTarget;
   const existing = new Set(cards.keys());
-  const saved = await runSubscription(id, id ? 'refresh' : 'import',
-    () => id ? vpnClient.refreshSubscription(id, url) : vpnClient.importSubscription(url),
-    (error) => {
-      errors.import = errorMessage(error, id ? 'Could not refresh the subscription.' : 'Could not load the subscription.');
+  const saved = id ? await runRefresh(id, url, closeImport) :
+    await runSubscription('import', () => vpnClient.importSubscription(url), (error) => {
+      errors.import = errorMessage(error, 'Could not load the subscription.');
     }, closeImport);
   if (document.activeElement !== document.body && !subscriptionForm.contains(document.activeElement)) return;
   if (saved) {
@@ -714,6 +744,7 @@ async function initialize() {
   }
 
   const unsubscribe = vpnClient.onState((snapshot) => {
+    if (snapshot.subscriptionRefresh?.error) showRefreshFailure(snapshot.subscriptionRefresh);
     if (snapshot.latencyUpdate) {
       applyLatencyUpdate(snapshot);
       return;
