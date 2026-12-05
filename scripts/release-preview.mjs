@@ -17,7 +17,7 @@ export function versionAtCommit(sha, cwd) {
   return version;
 }
 
-export async function makePreview({ dir, sha, github, repository, githubToken }) {
+export async function makePreview({ dir, sha, github, repository, githubToken, unsigned = false }) {
   const version = versionAtCommit(sha);
   const packagePath = join(dir, artifactName(version));
   const notesPath = join(dir, 'release-notes.md');
@@ -28,6 +28,7 @@ export async function makePreview({ dir, sha, github, repository, githubToken })
     sha,
     version,
     repository,
+    unsigned,
     packageSha256: packageHash,
     notesSha256: await fileSha256(notesPath),
   };
@@ -35,12 +36,15 @@ export async function makePreview({ dir, sha, github, repository, githubToken })
   return notes;
 }
 
-export async function loadPreview(dir, expectedSha, repository) {
+export async function loadPreview(dir, expectedSha, repository, unsigned = false) {
   const manifest = JSON.parse(await readFile(join(dir, 'preview.json'), 'utf8'));
   if (manifest.sha !== expectedSha || !shaPattern.test(manifest.sha) ||
       manifest.repository !== repository || !versionPattern.test(manifest.version) ||
       !hashPattern.test(manifest.packageSha256) || !hashPattern.test(manifest.notesSha256)) {
     throw new Error('Preview metadata does not match the successful run or the GitHub repository.');
+  }
+  if (manifest.unsigned !== unsigned) {
+    throw new Error('Preview signing mode does not match the requested release.');
   }
   const packagePath = join(dir, artifactName(manifest.version));
   const notesPath = join(dir, 'release-notes.md');
@@ -62,6 +66,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       github,
       repository: github.repository,
       githubToken: process.env.GITHUB_TOKEN,
+      unsigned: process.env.MOST_UNSIGNED_RELEASE === 'true',
     });
     process.stdout.write(notes);
   } catch (error) {

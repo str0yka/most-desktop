@@ -15,7 +15,9 @@ The workflow publishes to this repository's GitHub Releases page using the built
 
 Configure the Windows signing certificate using the repository secrets `WIN_CSC_LINK` and `WIN_CSC_KEY_PASSWORD`. Preview signs the installer, application, and tunnel executable. The Windows job checks their Authenticode signatures and timestamps before recording the SHA-256. [electron-builder Windows code signing](https://www.electron.build/v26/docs/features/code-signing/code-signing-win/)
 
-For testing without a certificate, enable `unsigned_preview` when you start Preview. Download the resulting `most-test-preview` artifact from the workflow run. Publish accepts the `most-release-preview` artifact from the signed run.
+To build a test installer without a certificate, enable `unsigned` when you start Preview. Download the `most-unsigned-preview` artifact from the workflow run and verify its SHA-256 using `preview.json`.
+
+Version 0.2.0 also permits a public unsigned release. Start Publish with `unsigned` enabled and enter the run ID for the checked unsigned Preview. Windows may show an unknown publisher warning for this release. For signed releases, leave `unsigned` off in both runs and use `most-release-preview`.
 
 The installed app includes Electron and Chromium license files in the program directory. The Wintun license and the notices and source links for the Go dependencies are in `resources/tunnel`. The app archive includes the flag, icon, and font notices.
 

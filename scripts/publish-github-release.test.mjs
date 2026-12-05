@@ -17,7 +17,7 @@ const name = 'Most-0.2.0-win-x64-setup.exe';
 const setup = Buffer.from([0x4d, 0x5a, 0x00, 0xff]);
 const notes = '# Approved preview\n';
 const digest = (bytes) => createHash('sha256').update(bytes).digest('hex');
-const preview = { sha, version, notes, packagePath: name, packageSha256: digest(setup) };
+const preview = { sha, version, unsigned: false, notes, packagePath: name, packageSha256: digest(setup) };
 
 function draft() {
   return {
@@ -35,7 +35,7 @@ function installerAsset() {
   return { id: 3, name, size: setup.length, state: 'uploaded', digest: `sha256:${digest(setup)}` };
 }
 
-function publishingFixture({ tagSha = null, releases = [], assets = [], interruptAt } = {}) {
+function publishingFixture({ tagSha = null, releases = [], assets = [], interruptAt, candidate = preview } = {}) {
   const state = { tagSha, releases, assets, writes: [] };
   function record(step) {
     state.writes.push(step);
@@ -93,7 +93,7 @@ function publishingFixture({ tagSha = null, releases = [], assets = [], interrup
       return state.releases[0];
     },
   };
-  return { state, publish: () => publishRelease({ preview, github }) };
+  return { state, publish: () => publishRelease({ preview: candidate, github }) };
 }
 
 test('Publish resumes at every interrupted step and reuses the already published release', async () => {
@@ -116,6 +116,15 @@ test('Publish accepts an existing matching tag and recovers an empty upload stub
   });
   assert.equal((await fixture.publish()).draft, false);
   assert.deepEqual(fixture.state.writes, ['delete stub', 'upload', 'publish']);
+});
+
+test('Publish allows unsigned version 0.2.0 only', async () => {
+  const allowed = publishingFixture({ candidate: { ...preview, unsigned: true } });
+  assert.equal((await allowed.publish()).draft, false);
+
+  const rejected = publishingFixture({ candidate: { ...preview, version: '0.2.1', unsigned: true } });
+  await assert.rejects(rejected.publish(), /Only v0\.2\.0 can be published without a Windows signature/);
+  assert.deepEqual(rejected.state.writes, []);
 });
 
 test('Publish rejects conflicting tags, releases and assets without writing', async () => {
@@ -202,12 +211,16 @@ test('Publish uses the selected preview SHA, repository and checksums', async (t
   t.after(() => rm(dir, { force: true, recursive: true }));
   await writeFile(join(dir, name), setup);
   await writeFile(join(dir, 'release-notes.md'), notes);
-  await writeFile(join(dir, 'preview.json'), JSON.stringify({
-    sha, version, repository, packageSha256: digest(setup), notesSha256: digest(notes),
-  }));
+  const manifest = { sha, version, repository, packageSha256: digest(setup), notesSha256: digest(notes) };
+  await writeFile(join(dir, 'preview.json'), JSON.stringify({ ...manifest, unsigned: false }));
   assert.equal((await loadPreview(dir, sha, repository)).notes, notes);
   await assert.rejects(loadPreview(dir, otherSha, repository), /metadata/);
   await assert.rejects(loadPreview(dir, sha, 'other/repository'), /metadata/);
+  await assert.rejects(loadPreview(dir, sha, repository, true), /signing mode/);
+  await writeFile(join(dir, 'preview.json'), JSON.stringify({ ...manifest, unsigned: true }));
+  await assert.rejects(loadPreview(dir, sha, repository), /signing mode/);
+  assert.equal((await loadPreview(dir, sha, repository, true)).notes, notes);
+  await writeFile(join(dir, 'preview.json'), JSON.stringify({ ...manifest, unsigned: false }));
   await writeFile(join(dir, 'release-notes.md'), 'tampered notes');
   await assert.rejects(loadPreview(dir, sha, repository), /SHA-256/);
   await writeFile(join(dir, 'release-notes.md'), notes);

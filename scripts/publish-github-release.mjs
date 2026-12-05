@@ -33,6 +33,10 @@ function assertAsset(asset, name, sha256) {
 }
 
 export async function publishRelease({ preview, github }) {
+  if (preview.unsigned && preview.version !== '0.2.0') {
+    throw new Error('Only v0.2.0 can be published without a Windows signature.');
+  }
+
   const tag = `v${preview.version}`;
   const name = artifactName(preview.version);
   const [releases, tagSha] = await Promise.all([github.releases(), github.tagCommit(tag)]);
@@ -80,7 +84,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const github = configuredGitHub();
     const main = git(['rev-parse', 'HEAD']).trim();
     const dir = resolve(process.argv[2] ?? 'dist/release-preview');
-    const preview = await loadPreview(dir, process.env.PREVIEW_SHA, github.repository);
+    const unsigned = process.env.MOST_UNSIGNED_RELEASE === 'true';
+    const preview = await loadPreview(dir, process.env.PREVIEW_SHA, github.repository, unsigned);
     if (process.env.GITHUB_REF !== 'refs/heads/main' || process.env.GITHUB_SHA !== main ||
         !firstParentHistory(main).some(({ sha }) => sha === preview.sha)) {
       throw new Error('The preview commit must remain in the first-parent history of main.');
