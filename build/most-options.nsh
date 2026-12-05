@@ -36,17 +36,18 @@
           System::Call '$2->5(w "${LINK}", i 0) i .r0'
           ${If} $0 == 0
             System::Call '$1->3(w .r3, i ${NSIS_MAX_STRLEN}, p 0, i 0) i .r0'
-            ${If} $3 != "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+            ${If} $0 != 0
+            ${OrIf} $3 != "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
               System::Call '$1->3(w .r3, i ${NSIS_MAX_STRLEN}, p 0, i 4) i .r0'
-              StrCpy $5 $3 14
-              ${If} $5 == "%ProgramFiles%"
+              StrCpy $5 $3 15
+              ${If} $0 == 0
+              ${AndIf} $5 == "%ProgramFiles%\"
                 StrCpy $3 $3 "" 14
                 StrCpy $3 "$PROGRAMFILES64$3"
-              ${Else}
-                ExpandEnvStrings $3 $3
               ${EndIf}
             ${EndIf}
-            ${If} $3 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
+            ${If} $0 == 0
+            ${AndIf} $3 == "$INSTDIR\${APP_EXECUTABLE_FILENAME}"
               StrCpy $4 ${BST_CHECKED}
             ${EndIf}
           ${EndIf}
