@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/binary"
 	"errors"
 	"fmt"
 	"io"
@@ -251,6 +252,20 @@ func checkDriveRemovalPolicy(drive string) error {
 		return fmt.Errorf("check drive removal policy: %w", err)
 	}
 	if returned < uint32(unsafe.Sizeof(info)) || info.mediaRemovable != 0 || info.mediaHotplug != 0 || info.deviceHotplug != 0 {
+		return errInvalidPath
+	}
+	const ioctlStorageQueryProperty = 0x002d1400
+	var query [12]byte // StorageDeviceProperty, PropertyStandardQuery.
+	var descriptor [4096]byte
+	if err := windows.DeviceIoControl(handle, ioctlStorageQueryProperty, &query[0], uint32(len(query)),
+		&descriptor[0], uint32(len(descriptor)), &returned, nil); err != nil {
+		return fmt.Errorf("read drive bus type: %w", err)
+	}
+	if returned < 32 || descriptor[10] != 0 {
+		return errInvalidPath
+	}
+	switch binary.LittleEndian.Uint32(descriptor[28:32]) {
+	case 4, 7, 12: // IEEE 1394, USB, and SD.
 		return errInvalidPath
 	}
 	return nil
