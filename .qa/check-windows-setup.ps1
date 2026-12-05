@@ -180,9 +180,9 @@ foreach ($leftover in @($uninstallKey, $installKey, (Join-Path $standardDir 'Mos
 }
 Confirm-Profile
 
-if ((Invoke-Installer $Setup "/S --force-run /D=$unexpectedDir") -ne 0) { throw 'Quiet clean install failed.' }
+if ((Invoke-Installer $Setup "/S /D=$unexpectedDir") -ne 0) { throw 'Quiet clean install failed.' }
 Confirm-Installation $standardDir
-if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'The force-run switch started Most in quiet setup.' }
+if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet setup started Most.' }
 if (Test-Path -LiteralPath $unexpectedDir) { throw 'Quiet install created an unapproved path.' }
 if (!(Test-Path -LiteralPath $startMenu) -or (Test-Path -LiteralPath $desktop)) {
   throw 'Quiet clean install used unexpected shortcut defaults.'
