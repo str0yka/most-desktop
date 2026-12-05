@@ -21,6 +21,7 @@ nsis:
   perMachine: true
   runAfterFinish: false
   createDesktopShortcut: false
+  createStartMenuShortcut: false
   installerLanguages:
     - en_US
     - ru_RU

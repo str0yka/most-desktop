@@ -13,6 +13,7 @@ const (
 	exitPermission = 3
 	exitNotEmpty   = 4
 	exitOS         = 5
+	exitMismatch   = 6
 	exitDowngrade  = 9
 )
 
@@ -25,11 +26,13 @@ func main() {
 }
 
 func run(args []string) (int, error) {
-	const usage = "expected check fresh <path>, prepare fresh <path>, check installed <path>, or compare <installer-version> <registered-version>"
+	const usage = "expected check fresh <path>, prepare fresh <path>, check installed <path>, compare <installer-version> <registered-version>, or shortcut <link-path> <expected-exe>"
 	if len(args) != 3 {
 		return exitUsage, errors.New(usage)
 	}
 	switch {
+	case args[0] == "shortcut":
+		return checkShortcut(args[1], args[2])
 	case args[0] == "compare":
 		order, err := compareVersions(args[1], args[2])
 		if err != nil {
