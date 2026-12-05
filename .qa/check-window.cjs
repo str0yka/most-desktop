@@ -32,9 +32,11 @@ async function verify() {
               await new Promise((resolve) => setTimeout(resolve, 200));
             }
             const snapshot = await window.vpn.getState();
-            const flag = await fetch('tunnel://app/flags/fi.svg');
+            const flag = new Image();
+            flag.src = 'tunnel://app/flags/fi.svg';
+            await flag.decode();
             ${mode === 'connect' ? "await window.vpn.connect();" : ""}
-            return { selectedId: snapshot.state.selectedId, flag: flag.ok, status: snapshot.state.status };
+            return { selectedId: snapshot.state.selectedId, flag: flag.naturalWidth > 0, status: snapshot.state.status };
           })()`,
           awaitPromise: true,
           returnByValue: true,

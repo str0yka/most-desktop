@@ -38,6 +38,8 @@ jobs:
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           go test ./internal/subscription ./cmd/tunnel
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:GOCACHE = go env GOCACHE
+          $env:GOMODCACHE = go env GOMODCACHE
           npm run pack:win
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           node scripts/package-windows.cjs "dist/runtime-smoke.zip"
@@ -77,6 +79,8 @@ jobs:
           git rev-parse HEAD
           npm ci
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $env:GOCACHE = go env GOCACHE
+          $env:GOMODCACHE = go env GOMODCACHE
           npm run dist:win
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           $first = Join-Path $env:RUNNER_TEMP 'Most first setup.exe'

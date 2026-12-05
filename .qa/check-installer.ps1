@@ -102,5 +102,32 @@ if ((Get-FileHash -LiteralPath $fixturePath).Hash -ne $profileHash) { throw 'Upg
 if ((Invoke-Setup $Update) -ne 0) { throw 'Reinstall failed.' }
 $app = Start-Most $exe
 Confirm-Window
-Close-Most $app $exe
 Write-Output 'Installed, upgraded, repeated, uninstalled and reinstalled with the same DPAPI profile.'
+
+$externalRoutes = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' |
+  ForEach-Object { "$($_.InterfaceIndex) $($_.NextHop)" } | Sort-Object)
+node $VerifyWindow $port 'connect'
+$connected = $false
+if ($LASTEXITCODE -eq 0) {
+  for ($attempt = 0; $attempt -lt 12; $attempt++) {
+    Start-Sleep -Seconds 1
+    node $VerifyWindow $port 'connected'
+    if ($LASTEXITCODE -eq 0) {
+      $connected = $true
+      break
+    }
+  }
+}
+if ($connected) {
+  if ((Invoke-Setup $Update) -eq 0 -or $app.HasExited) { throw 'Upgrade should wait for the active Windows tunnel.' }
+  Write-Output 'Upgrade was blocked with the test TUN connected.'
+} else {
+  Write-Warning 'The disposable Windows runner did not establish the test TUN.'
+}
+Close-Most $app $exe
+if ($connected) {
+  $remainingRoutes = @(Get-NetRoute -AddressFamily IPv4 -DestinationPrefix '0.0.0.0/0' |
+    ForEach-Object { "$($_.InterfaceIndex) $($_.NextHop)" } | Sort-Object)
+  if (($externalRoutes -join '|') -ne ($remainingRoutes -join '|')) { throw 'The default routes changed after Most closed.' }
+  Write-Output 'The default routes were restored after stopping the test TUN.'
+}
