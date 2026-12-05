@@ -201,6 +201,108 @@ func TestFetchSubscriptionProviderMetadata(t *testing.T) {
 	}
 }
 
+func TestFetchSubscriptionResolvesEachMetadataField(t *testing.T) {
+	const announcement = "\n\n<notice>\r\nLast line\n"
+	for _, test := range []struct {
+		name        string
+		headers     map[string]string
+		outer       string
+		inner       string
+		want        string
+		description string
+	}{
+		{
+			name: "valid headers win over both comment sources",
+			headers: map[string]string{
+				"Profile-Update-Interval": "1",
+				"Subscription-Userinfo":   "upload=0; download=12500000000; total=100000000000; expire=1800000000",
+				"Profile-Web-Page-Url":    "https://website.example",
+				"Support-Url":             "https://support.example",
+				"Announce":                "base64:" + base64.StdEncoding.EncodeToString([]byte(announcement)),
+			},
+			outer:       "#profile-update-interval: 2\n#announce: Outer notice\n#profile-web-page-url: https://outer.example\n#support-url: https://outer.example\n#subscription-userinfo: upload=1; download=2; total=3; expire=4\n",
+			inner:       "#profile-update-interval: 3\n#announce: Inner notice\n",
+			want:        `{"updateIntervalHours":"1","usedBytes":"12500000000","totalBytes":"100000000000","expiresAt":"1800000000","websiteURL":"https://website.example","supportURL":"https://support.example"}`,
+			description: announcement,
+		},
+		{
+			name: "invalid or absent fields fall back independently",
+			headers: map[string]string{
+				"Profile-Update-Interval": "-1",
+				"Subscription-Userinfo":   "upload=bad; download=12500000000; total=; expire=0",
+				"Profile-Web-Page-Url":    "https://example.test:65536",
+				"Support-Url":             "file:///local",
+				"Announce":                "base64:/w==",
+			},
+			outer:       "#profile-update-interval: 1.5\n#subscription-userinfo: upload=0; download=2; total=0; expire=9\n#profile-web-page-url: https://outer.example\n#support-url: /relative\n#announce: Plain: text\n",
+			inner:       "#profile-update-interval: 3\n#subscription-userinfo: upload=1; total=9\n#profile-web-page-url: https://inner.example\n#support-url: https://t.me/example\n#announce: Inner notice\n",
+			want:        `{"updateIntervalHours":"3","usedBytes":"12500000000","totalBytes":"0","expiresAt":"0","websiteURL":"https://outer.example","supportURL":"https://t.me/example"}`,
+			description: "Plain: text",
+		},
+		{
+			name: "explicit zeros are known and win over positive values",
+			headers: map[string]string{
+				"Profile-Update-Interval": "0",
+				"Subscription-Userinfo":   "upload=0; download=0; total=0; expire=0",
+			},
+			outer: "#profile-update-interval: 4\n#subscription-userinfo: upload=10; download=20; total=30; expire=40\n",
+			want:  `{"updateIntervalHours":"0","usedBytes":"0","totalBytes":"0","expiresAt":"0"}`,
+		},
+		{
+			name:  "largest possible sum is retained",
+			outer: "#subscription-userinfo: upload=18446744073709551614; download=1\n",
+			want:  `{"usedBytes":"18446744073709551615"}`,
+		},
+		{
+			name:  "overflowing sum leaves other fields available",
+			outer: "#subscription-userinfo: upload=18446744073709551615; download=1; total=100\n",
+			want:  `{"totalBytes":"100"}`,
+		},
+		{
+			name:  "out of range numbers and a missing counter stay unknown",
+			outer: "#profile-update-interval: 18446744073709551616\n#subscription-userinfo: upload=0; total=0; expire=1.5\n",
+			want:  `{"totalBytes":"0"}`,
+		},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				for key, value := range test.headers {
+					w.Header().Set(key, value)
+				}
+				fmt.Fprint(w, test.outer, base64.RawStdEncoding.EncodeToString([]byte(test.inner+tlsLink)))
+			}))
+			defer server.Close()
+			profile, err := fetch(t.Context(), server.URL, server.Client().Transport)
+			if err != nil {
+				t.Fatal(err)
+			}
+			metadata, err := json.Marshal(profile.Metadata)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(metadata) != test.want || profile.Description != test.description {
+				t.Errorf("metadata %s with announcement %q, want %s with announcement %q",
+					metadata, profile.Description, test.want, test.description)
+			}
+		})
+	}
+}
+
+func TestProviderNumberDistinguishesMissingInvalidAndZero(t *testing.T) {
+	var metadata providerMetadata
+	if metadata.interval.status != numberMissing {
+		t.Fatal("omitted interval must be missing")
+	}
+	metadata.read("profile-update-interval", "bad")
+	if metadata.interval.status != numberInvalid || metadata.finish().UpdateIntervalHours != nil {
+		t.Fatal("invalid interval must remain unknown")
+	}
+	metadata.read("profile-update-interval", "0")
+	if interval := metadata.finish().UpdateIntervalHours; interval == nil || *interval != 0 {
+		t.Fatal("a valid zero fallback must be kept")
+	}
+}
+
 func wrap(text string, width int) string {
 	var wrapped strings.Builder
 	for len(text) > width {

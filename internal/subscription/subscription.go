@@ -12,7 +12,6 @@ import (
 	"net/url"
 	"strings"
 	"time"
-	"unicode/utf8"
 )
 
 const (
@@ -34,6 +33,7 @@ type Server struct {
 type Profile struct {
 	Name        string
 	Description string
+	Metadata    Metadata
 	Servers     []Server
 }
 
@@ -83,12 +83,11 @@ func fetch(ctx context.Context, address string, transport http.RoundTripper) (Pr
 	if err != nil {
 		return Profile{}, downloadError(err)
 	}
-	profile, err := parseProfile(body)
+	profile, err := parseProfile(body, response.Header)
 	if err != nil {
 		return Profile{}, err
 	}
-	profile.Name = cmp.Or(providerText(response.Header.Get("Profile-Title")), profile.Name, location.Hostname())
-	profile.Description = cmp.Or(providerText(response.Header.Get("Announce")), profile.Description)
+	profile.Name = cmp.Or(profile.Name, location.Hostname())
 	return profile, nil
 }
 
@@ -109,59 +108,61 @@ func downloadError(err error) error {
 }
 
 func Parse(content []byte) ([]Server, error) {
-	profile, err := parseProfile(content)
+	profile, err := parseProfile(content, nil)
 	return profile.Servers, err
 }
 
-func parseProfile(content []byte) (Profile, error) {
+func parseProfile(content []byte, headers http.Header) (Profile, error) {
 	if len(content) > maxResponseBytes {
 		return Profile{}, errors.New("The subscription server's response is too large.")
 	}
 
-	text := trimProfileText(string(content))
-	profile := parseLines(text)
-	if len(profile.Servers) > 0 {
-		return profile, nil
+	var metadata providerMetadata
+	for key, values := range headers {
+		for _, value := range values {
+			metadata.read(key, value)
+		}
 	}
 
-	var encoded strings.Builder
-	for line := range strings.SplitSeq(text, "\n") {
-		if strings.HasPrefix(strings.TrimSpace(line), "#") {
-			continue
+	text := trimProfileText(string(content))
+	servers := parseLines(text, &metadata)
+	if len(servers) == 0 {
+		var encoded strings.Builder
+		for line := range strings.SplitSeq(text, "\n") {
+			if strings.HasPrefix(strings.TrimSpace(line), "#") {
+				continue
+			}
+			for field := range strings.FieldsSeq(line) {
+				encoded.WriteString(field)
+			}
 		}
-		for field := range strings.FieldsSeq(line) {
-			encoded.WriteString(field)
+		if decoded, ok := decodeBase64(encoded.String()); ok {
+			servers = parseLines(trimProfileText(string(decoded)), &metadata)
 		}
 	}
-	decoded, ok := decodeBase64(encoded.String())
-	if !ok {
+	if len(servers) == 0 {
 		return Profile{}, errNoServers
 	}
-	inner := parseLines(trimProfileText(string(decoded)))
-	if len(inner.Servers) == 0 {
-		return Profile{}, errNoServers
-	}
-	inner.Name = cmp.Or(profile.Name, inner.Name)
-	inner.Description = cmp.Or(profile.Description, inner.Description)
-	return inner, nil
+	return Profile{
+		Name:        metadata.name,
+		Description: metadata.description,
+		Metadata:    metadata.finish(),
+		Servers:     servers,
+	}, nil
 }
 
 func trimProfileText(text string) string {
 	return strings.TrimPrefix(strings.TrimSpace(text), "\ufeff")
 }
 
-func parseLines(text string) Profile {
-	var profile Profile
+func parseLines(text string, metadata *providerMetadata) []Server {
+	var servers []Server
 	seen := make(map[string]bool)
 	for line := range strings.SplitSeq(text, "\n") {
 		line = strings.TrimSpace(line)
 		if comment, ok := strings.CutPrefix(line, "#"); ok {
-			key, value, _ := strings.Cut(comment, ":")
-			switch strings.ToLower(strings.TrimSpace(key)) {
-			case "profile-title":
-				profile.Name = cmp.Or(profile.Name, providerText(value))
-			case "announce":
-				profile.Description = cmp.Or(profile.Description, providerText(value))
+			if key, value, ok := strings.Cut(comment, ":"); ok {
+				metadata.read(key, value)
 			}
 			continue
 		}
@@ -170,24 +171,9 @@ func parseLines(text string) Profile {
 			continue
 		}
 		seen[server.ID] = true
-		profile.Servers = append(profile.Servers, server)
+		servers = append(servers, server)
 	}
-	return profile
-}
-
-func providerText(value string) string {
-	value = strings.TrimSpace(value)
-	if encoded, ok := strings.CutPrefix(value, "base64:"); ok {
-		decoded, valid := decodeBase64(encoded)
-		if !valid {
-			return ""
-		}
-		value = strings.TrimSpace(string(decoded))
-	}
-	if !utf8.ValidString(value) {
-		return ""
-	}
-	return value
+	return servers
 }
 
 func decodeBase64(encoded string) ([]byte, bool) {

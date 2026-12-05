@@ -14,6 +14,7 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/sys/windows"
 	"tunnelvpn/internal/subscription"
 )
 
@@ -102,6 +103,149 @@ func TestRefreshSubscriptionUpdatesOnlyItsStoredProfile(t *testing.T) {
 	}
 }
 
+func TestSubscriptionKeepsLastSuccessfulMetadata(t *testing.T) {
+	const website = "https://provider.example/site-token"
+	const support = "https://t.me/support-token"
+	var requests atomic.Int32
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		switch requests.Add(1) {
+		case 1:
+			w.Header().Set("Profile-Update-Interval", "2")
+			w.Header().Set("Subscription-Userinfo", "upload=0; download=9007199254740993; total=0; expire=0")
+			w.Header().Set("Profile-Web-Page-Url", website)
+			w.Header().Set("Support-Url", support)
+			w.Header().Set("Announce", "First notice")
+		case 2:
+			w.Header().Set("Profile-Update-Interval", "4")
+			w.Header().Set("Support-Url", support)
+		case 3:
+			http.Error(w, "provider unavailable", http.StatusServiceUnavailable)
+			return
+		case 4:
+			w.Header().Set("Announce", "Unsaved notice")
+			fmt.Fprintln(w, "vless://"+testUUID+"@changed.example:443?security=tls#Unsaved")
+			return
+		}
+		fmt.Fprintln(w, "vless://"+testUUID+"@vpn.example:443?security=tls#Original")
+	}))
+	t.Cleanup(provider.Close)
+	transport := http.DefaultTransport
+	http.DefaultTransport = provider.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+
+	app := controller{path: filepath.Join(t.TempDir(), "profiles.bin")}
+	download := func(input request) error {
+		t.Helper()
+		result, err := app.downloadSubscription(t.Context(), input)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return app.completeSubscription(<-result)
+	}
+	assertPersisted := func(want snapshot, wantWebsite string) {
+		t.Helper()
+		saved, selection, err := loadProfiles(app.path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var restored controller
+		restored.replaceProfiles(saved, selection)
+		if !reflect.DeepEqual(app.state, want) || !reflect.DeepEqual(restored.state, want) {
+			t.Fatal("live or restored snapshot differs from the last successful version")
+		}
+		if saved[0].Metadata.WebsiteURL != wantWebsite || saved[0].Metadata.SupportURL != support {
+			t.Fatal("protected profile lost or kept a provider URL unexpectedly")
+		}
+	}
+	assertPublic := func(want map[string]string, absent ...string) {
+		t.Helper()
+		raw, err := json.Marshal(app.state.Subscriptions[0])
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bytes.Contains(raw, []byte("site-token")) || bytes.Contains(raw, []byte("support-token")) {
+			t.Fatal("snapshot exposed provider link addresses")
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		for key, value := range want {
+			if string(fields[key]) != value {
+				t.Errorf("snapshot %s = %s, want %s", key, fields[key], value)
+			}
+		}
+		for _, key := range absent {
+			if _, found := fields[key]; found {
+				t.Errorf("snapshot unexpectedly contains %s", key)
+			}
+		}
+	}
+
+	beforeImport := time.Now()
+	if err := download(request{Method: "importSubscription", Value: provider.URL}); err != nil {
+		t.Fatal(err)
+	}
+	imported := app.state.Subscriptions[0]
+	if imported.LastUpdatedAt.Location() != time.UTC || imported.LastUpdatedAt.Before(beforeImport) ||
+		imported.LastUpdatedAt.After(time.Now()) {
+		t.Fatalf("first successful update time = %v, want current UTC time", imported.LastUpdatedAt)
+	}
+	assertPublic(map[string]string{
+		"lastUpdatedAt":       fmt.Sprintf("%q", imported.LastUpdatedAt.Format(time.RFC3339Nano)),
+		"updateIntervalHours": `"2"`,
+		"usedBytes":           `"9007199254740993"`,
+		"totalBytes":          `"0"`,
+		"expiresAt":           `"0"`,
+		"description":         `"First notice"`,
+		"hasWebsiteURL":       "true",
+		"hasSupportURL":       "true",
+	}, "websiteURL", "supportURL")
+	assertPersisted(app.state, website)
+	ciphertext, err := os.ReadFile(app.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(ciphertext, []byte(website)) || bytes.Contains(ciphertext, []byte(support)) {
+		t.Fatal("provider links were saved in plaintext")
+	}
+
+	refresh := request{Method: "refreshSubscription", Value: imported.ID}
+	if err := download(refresh); err != nil {
+		t.Fatal(err)
+	}
+	refreshed := app.state
+	if !refreshed.Subscriptions[0].LastUpdatedAt.After(imported.LastUpdatedAt) {
+		t.Fatal("successful refresh did not advance the update time")
+	}
+	assertPublic(map[string]string{
+		"updateIntervalHours": `"4"`,
+		"hasWebsiteURL":       "false",
+		"hasSupportURL":       "true",
+	}, "websiteURL", "supportURL", "usedBytes", "totalBytes", "expiresAt", "description")
+	assertPersisted(refreshed, "")
+
+	if err := download(refresh); err == nil {
+		t.Fatal("HTTP failure returned a successful refresh")
+	}
+	assertPersisted(refreshed, "")
+
+	lockedPath, err := windows.UTF16PtrFromString(app.path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := windows.CreateFile(lockedPath, windows.GENERIC_READ, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE,
+		nil, windows.OPEN_EXISTING, windows.FILE_ATTRIBUTE_NORMAL, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer windows.CloseHandle(lock)
+	if err := download(refresh); err == nil || err.Error() != "Couldn't save the subscriptions on this computer." {
+		t.Fatalf("refresh with a locked profiles.bin returned %v", err)
+	}
+	assertPersisted(refreshed, "")
+}
+
 func TestLegacyProfilesPreserveSelection(t *testing.T) {
 	first := testServer(t)
 	second := first
@@ -137,6 +281,11 @@ func TestLegacyProfilesPreserveSelection(t *testing.T) {
 	if !app.state.Subscriptions[0].NeedsURL || !bytes.Equal(findServer(profiles, selected).Outbound, second.Outbound) {
 		t.Fatal("migration lost a connection configuration or omitted the missing URL indicator")
 	}
+	legacy := app.state.Subscriptions[0]
+	if !legacy.LastUpdatedAt.IsZero() || legacy.UpdateIntervalHours != nil || legacy.UsedBytes != nil ||
+		legacy.TotalBytes != nil || legacy.ExpiresAt != nil || legacy.HasWebsiteURL || legacy.HasSupportURL {
+		t.Fatal("old profile gained metadata before a successful refresh")
+	}
 	if _, err := app.downloadSubscription(t.Context(), request{Method: "refreshSubscription", Value: profiles[0].ID}); err == nil {
 		t.Fatal("refresh of a legacy subscription accepted an empty URL")
 	}
@@ -146,6 +295,34 @@ func TestLegacyProfilesPreserveSelection(t *testing.T) {
 	saved, savedSelection, err := loadProfiles(path)
 	if err != nil || len(saved) != 1 || saved[0].ID != profiles[0].ID || savedSelection != profiles[0].rowID(first.ID) {
 		t.Fatalf("persisted subscriptions = %d, selected = %q, err = %v", len(saved), savedSelection, err)
+	}
+
+	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Profile-Update-Interval", "3")
+		fmt.Fprintln(w, "vless://"+testUUID+"@vpn.example:443?security=tls#Test")
+	}))
+	t.Cleanup(provider.Close)
+	transport := http.DefaultTransport
+	http.DefaultTransport = provider.Client().Transport
+	t.Cleanup(func() { http.DefaultTransport = transport })
+
+	result, err := app.downloadSubscription(t.Context(), request{
+		Method: "refreshSubscription", Value: profiles[0].ID, URL: provider.URL,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.completeSubscription(<-result); err != nil {
+		t.Fatal(err)
+	}
+	saved, _, err = loadProfiles(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	updated := app.state.Subscriptions[0]
+	if updated.NeedsURL || updated.LastUpdatedAt.IsZero() || updated.UpdateIntervalHours == nil ||
+		*updated.UpdateIntervalHours != 3 || !reflect.DeepEqual(summarizeProfile(saved[0]), updated) {
+		t.Fatal("first successful refresh of an old profile did not save its metadata")
 	}
 }
 
