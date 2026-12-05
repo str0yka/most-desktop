@@ -15,3 +15,10 @@ publish: null
 win:
   icon: app/assets/most.ico
   requestedExecutionLevel: asInvoker
+nsis:
+  oneClick: false
+  perMachine: true
+  runAfterFinish: false
+  createDesktopShortcut: false
+  include: build/installer.nsh
+  artifactName: Most-${version}-win-${arch}-setup.${ext}

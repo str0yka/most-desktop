@@ -10,6 +10,7 @@
     "pack:win": "npm run build && electron-builder --dir --win --x64 --publish never",
     "start": "electron .",
     "dev": "node scripts/dev.cjs",
+    "dist:win": "npm run build && electron-builder --win nsis --x64 --publish never",
     "lint:commits": "node scripts/lint-commits.mjs",
     "check:pr": "node scripts/check-pull-request.mjs"
   },
