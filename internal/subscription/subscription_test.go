@@ -254,6 +254,28 @@ func TestFetchSubscriptionResolvesEachMetadataField(t *testing.T) {
 			want:  `{"usedBytes":"18446744073709551615"}`,
 		},
 		{
+			name: "unrenderable header expiry falls back without dropping traffic",
+			headers: map[string]string{
+				"Subscription-Userinfo": "expire=18446744073709551615; total=0; download=12; upload=3",
+			},
+			outer: "#subscription-userinfo: expire=1800000001\n",
+			want:  `{"usedBytes":"15","totalBytes":"0","expiresAt":"1800000001"}`,
+		},
+		{
+			name:  "expiry one second above the limit falls back to the encoded comment",
+			outer: "#subscription-userinfo: expire=8640000000001\n",
+			inner: "#subscription-userinfo: expire=1800000002\n",
+			want:  `{"expiresAt":"1800000002"}`,
+		},
+		{
+			name: "expiry at the limit is kept",
+			headers: map[string]string{
+				"Subscription-Userinfo": "expire=8640000000000",
+			},
+			outer: "#subscription-userinfo: expire=1800000003\n",
+			want:  `{"expiresAt":"8640000000000"}`,
+		},
+		{
 			name:  "overflowing sum leaves other fields available",
 			outer: "#subscription-userinfo: upload=18446744073709551615; download=1; total=100\n",
 			want:  `{"totalBytes":"100"}`,

@@ -9,6 +9,8 @@ import (
 	"unicode/utf8"
 )
 
+const maxExpirySeconds = 8_640_000_000_000 // JavaScript Date's upper bound in Unix seconds.
+
 type Metadata struct {
 	UpdateIntervalHours *uint64 `json:"updateIntervalHours,omitempty,string"`
 	UsedBytes           *uint64 `json:"usedBytes,omitempty,string"`
@@ -37,19 +39,19 @@ func (metadata *providerMetadata) read(key, value string) {
 	case "announce":
 		metadata.description = cmp.Or(metadata.description, providerText(value))
 	case "profile-update-interval":
-		metadata.interval.read(value)
+		metadata.interval.read(value, math.MaxUint64)
 	case "subscription-userinfo":
 		for pair := range strings.SplitSeq(value, ";") {
 			key, value, _ := strings.Cut(pair, "=")
 			switch strings.ToLower(strings.TrimSpace(key)) {
 			case "upload":
-				metadata.upload.read(value)
+				metadata.upload.read(value, math.MaxUint64)
 			case "download":
-				metadata.download.read(value)
+				metadata.download.read(value, math.MaxUint64)
 			case "total":
-				metadata.total.read(value)
+				metadata.total.read(value, math.MaxUint64)
 			case "expire":
-				metadata.expiry.read(value)
+				metadata.expiry.read(value, maxExpirySeconds)
 			}
 		}
 	case "profile-web-page-url":
@@ -88,12 +90,12 @@ type providerNumber struct {
 	status providerNumberStatus
 }
 
-func (number *providerNumber) read(raw string) {
+func (number *providerNumber) read(raw string, max uint64) {
 	if number.status == numberValid {
 		return
 	}
 	value, err := strconv.ParseUint(strings.TrimSpace(raw), 10, 64)
-	if err != nil {
+	if err != nil || value > max {
 		number.status = numberInvalid
 		return
 	}
