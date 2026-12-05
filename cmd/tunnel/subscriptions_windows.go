@@ -7,16 +7,19 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"time"
 
 	"tunnelvpn/internal/subscription"
 )
 
 type profile struct {
-	ID          string                `json:"id"`
-	URL         string                `json:"url,omitempty"`
-	Name        string                `json:"name"`
-	Description string                `json:"description,omitempty"`
-	Servers     []subscription.Server `json:"-"`
+	ID            string                `json:"id"`
+	URL           string                `json:"url,omitempty"`
+	Name          string                `json:"name"`
+	Description   string                `json:"description,omitempty"`
+	LastUpdatedAt time.Time             `json:"lastUpdatedAt,omitzero"`
+	Metadata      subscription.Metadata `json:"metadata,omitzero"`
+	Servers       []subscription.Server `json:"-"`
 }
 
 func (item profile) rowID(serverID string) string {
@@ -37,17 +40,34 @@ func (item profile) server(id string) *subscription.Server {
 }
 
 type profileSummary struct {
-	ID          string          `json:"id"`
-	Name        string          `json:"name"`
-	Description string          `json:"description,omitempty"`
-	NeedsURL    bool            `json:"needsURL,omitempty"`
-	Servers     []serverSummary `json:"servers"`
+	ID                  string          `json:"id"`
+	Name                string          `json:"name"`
+	Description         string          `json:"description,omitempty"`
+	LastUpdatedAt       time.Time       `json:"lastUpdatedAt,omitzero"`
+	UpdateIntervalHours *uint64         `json:"updateIntervalHours,omitempty,string"`
+	UsedBytes           *uint64         `json:"usedBytes,omitempty,string"`
+	TotalBytes          *uint64         `json:"totalBytes,omitempty,string"`
+	ExpiresAt           *uint64         `json:"expiresAt,omitempty,string"`
+	HasWebsiteURL       bool            `json:"hasWebsiteURL"`
+	HasSupportURL       bool            `json:"hasSupportURL"`
+	NeedsURL            bool            `json:"needsURL,omitempty"`
+	Servers             []serverSummary `json:"servers"`
 }
 
 func summarizeProfile(item profile) profileSummary {
 	public := profileSummary{
-		ID: item.ID, Name: item.Name, Description: item.Description, NeedsURL: item.URL == "",
-		Servers: make([]serverSummary, 0, len(item.Servers)),
+		ID:                  item.ID,
+		Name:                item.Name,
+		Description:         item.Description,
+		LastUpdatedAt:       item.LastUpdatedAt,
+		UpdateIntervalHours: item.Metadata.UpdateIntervalHours,
+		UsedBytes:           item.Metadata.UsedBytes,
+		TotalBytes:          item.Metadata.TotalBytes,
+		ExpiresAt:           item.Metadata.ExpiresAt,
+		HasWebsiteURL:       item.Metadata.WebsiteURL != "",
+		HasSupportURL:       item.Metadata.SupportURL != "",
+		NeedsURL:            item.URL == "",
+		Servers:             make([]serverSummary, 0, len(item.Servers)),
 	}
 	for _, server := range item.Servers {
 		summary := serverSummary{ID: item.rowID(server.ID), Protocol: server.Protocol}
@@ -115,8 +135,13 @@ func (app *controller) completeSubscription(result subscriptionDownload) error {
 		return errors.New("The subscription contains no supported VLESS servers.")
 	}
 	item := profile{
-		ID: result.profileID, URL: result.url, Name: result.data.Name,
-		Description: result.data.Description, Servers: result.data.Servers,
+		ID:            result.profileID,
+		URL:           result.url,
+		Name:          result.data.Name,
+		Description:   result.data.Description,
+		LastUpdatedAt: time.Now().UTC(),
+		Metadata:      result.data.Metadata,
+		Servers:       result.data.Servers,
 	}
 	if item.ID == "" {
 		item.ID = rand.Text()
