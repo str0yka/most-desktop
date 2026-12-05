@@ -33,8 +33,8 @@ function assertAsset(asset, name, sha256) {
 }
 
 export async function publishRelease({ preview, github }) {
-  if (preview.unsigned && preview.version !== '0.2.0') {
-    throw new Error('Only v0.2.0 can be published without a Windows signature.');
+  if (preview.unsigned && !['0.2.0', '0.3.0'].includes(preview.version)) {
+    throw new Error('A Windows signature is required outside the v0.2.0 and v0.3.0 release exceptions.');
   }
 
   const tag = `v${preview.version}`;

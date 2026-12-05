@@ -1,6 +1,7 @@
 param(
   [Parameter(Mandatory)] [string] $Setup,
-  [Parameter(Mandatory)] [string] $Legacy
+  [Parameter(Mandatory)] [string] $Legacy,
+  [switch] $Interactive
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,6 +56,75 @@ function Confirm-Profile {
   }
 }
 
+function Find-WizardControl($Process, $Property, $Value) {
+  $search = [Windows.Automation.PropertyCondition]::new($Property, $Value)
+  for ($attempt = 0; $attempt -lt 100; $attempt++) {
+    $Process.Refresh()
+    if ($Process.HasExited) { throw "Wizard exited before showing $Value (code $($Process.ExitCode))." }
+    if ($Process.MainWindowHandle -ne 0) {
+      $window = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
+      $control = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $search)
+      if ($control) { return $control }
+    }
+    Start-Sleep -Milliseconds 300
+  }
+  throw "Wizard control not found: $Value"
+}
+
+function Invoke-WizardButton($Process, [string] $Name) {
+  $control = Find-WizardControl $Process ([Windows.Automation.AutomationElement]::NameProperty) $Name
+  $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+}
+
+function Test-InstallWizard {
+  Add-Type -AssemblyName UIAutomationClient
+  Add-Type -AssemblyName UIAutomationTypes
+  $name = [Windows.Automation.AutomationElement]::NameProperty
+  $alternate = Join-Path $env:ProgramFiles 'Most Wizard Fixture'
+  $wizard = Start-Process -FilePath $setup -PassThru
+  $directory = Find-WizardControl $wizard ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Edit)
+  $path = $directory.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
+  if ($path.Current.Value -ne $standardDir) { throw 'Unexpected installation folder default.' }
+  $path.SetValue($alternate)
+
+  $startOption = Find-WizardControl $wizard $name 'Create a Start menu shortcut'
+  $desktopOption = Find-WizardControl $wizard $name 'Create a desktop shortcut'
+  $startToggle = $startOption.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+  $desktopToggle = $desktopOption.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+  if ($startToggle.Current.ToggleState -ne 'On' -or $desktopToggle.Current.ToggleState -ne 'Off') {
+    throw 'The wizard showed incorrect shortcut defaults.'
+  }
+  $startToggle.Toggle()
+  if ((Test-Path -LiteralPath $alternate) -or (Find-MostRegistration)) {
+    throw 'Setup wrote an installation before the user clicked Install.'
+  }
+
+  Invoke-WizardButton $wizard 'Install'
+  $launchOption = Find-WizardControl $wizard $name 'Launch Most'
+  $launchToggle = $launchOption.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
+  if ($launchToggle.Current.ToggleState -ne 'Off') { throw 'Launch must default to off.' }
+  $launchToggle.Toggle()
+  Invoke-WizardButton $wizard 'Finish'
+  if (!$wizard.WaitForExit(30000) -or $wizard.ExitCode -ne 0) { throw 'Wizard did not finish.' }
+  Confirm-Installation $alternate
+  if ((Test-Path -LiteralPath $startMenu) -or (Test-Path -LiteralPath $desktop)) {
+    throw 'Setup created an unchecked shortcut.'
+  }
+  $appPath = Join-Path $alternate 'Most.exe'
+  $app = $null
+  for ($attempt = 0; $attempt -lt 60 -and !$app; $attempt++) {
+    $app = Get-Process -Name Most -ErrorAction SilentlyContinue |
+      Where-Object { $_.Path -eq $appPath -and $_.MainWindowHandle -ne 0 } | Select-Object -First 1
+    if (!$app) { Start-Sleep -Milliseconds 500 }
+  }
+  if (!$app) { throw 'Most did not open after Finish with the launch option selected.' }
+  if (!$app.CloseMainWindow() -or !$app.WaitForExit(30000)) { throw 'Most did not close normally.' }
+  if ((Invoke-QuietRemoval $alternate) -ne 0 -or (Find-MostRegistration)) { throw 'Alternate-folder removal failed.' }
+  Confirm-Profile
+  'Custom folder, unchecked shortcuts, and opt-in window launch passed.' |
+    Set-Content -LiteralPath (Join-Path $evidence.FullName 'wizard.txt')
+}
+
 if ((Test-Path -LiteralPath $profile) -or (Test-Path -LiteralPath $standardDir) -or (Find-MostRegistration)) {
   throw 'Expected a clean runner.'
 }
@@ -88,6 +158,16 @@ Confirm-Installation $standardDir
 if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet setup started Most.' }
 Confirm-Profile
 
+$version = (Find-MostRegistration).DisplayVersion
+Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value '99.0.0'
+try {
+  if ((Invoke-Installer $Setup) -ne 2) { throw 'Setup allowed a downgrade from the fixture version.' }
+  Confirm-Installation $standardDir
+  Confirm-Profile
+} finally {
+  Set-ItemProperty -LiteralPath $uninstallKey -Name DisplayVersion -Value $version
+}
+
 if ((Invoke-QuietRemoval $standardDir '/S --delete-app-data') -ne 2) {
   throw 'Setup accepted personal data removal outside the interactive wizard.'
 }
@@ -112,6 +192,8 @@ if ((Invoke-QuietRemoval $standardDir) -ne 0 -or (Find-MostRegistration)) {
   throw 'Quiet removal after a clean install failed.'
 }
 Confirm-Profile
+
+if ($Interactive) { Test-InstallWizard }
 
 Get-FileHash -LiteralPath $setup, $legacy | Format-Table -AutoSize | Out-String |
   Set-Content -LiteralPath (Join-Path $evidence.FullName 'sha256.txt')

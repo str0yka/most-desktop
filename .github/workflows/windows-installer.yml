@@ -44,7 +44,7 @@ jobs:
           gh release download v0.2.0 --pattern 'Most-0.2.0-win-x64-setup.exe' --dir "$env:RUNNER_TEMP\legacy"
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
-          ./.qa/check-windows-setup.ps1 -Setup "dist/installer/Most-$version-win-x64-setup.exe" -Legacy "$env:RUNNER_TEMP\legacy\Most-0.2.0-win-x64-setup.exe"
+          ./.qa/check-windows-setup.ps1 -Setup "dist/installer/Most-$version-win-x64-setup.exe" -Legacy "$env:RUNNER_TEMP\legacy\Most-0.2.0-win-x64-setup.exe" -Interactive
 
       - uses: actions/upload-artifact@v7
         if: always()

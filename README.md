@@ -10,7 +10,11 @@ If your provider gave you a `happ://crypto…` link, ask for a standard HTTPS su
 
 ## Install on Windows
 
-Download and run `Most-<version>-win-x64-setup.exe` from the [latest GitHub release](https://github.com/str0yka/most-desktop/releases/latest). Open Most from the Start menu and approve the Windows administrator prompt. To upgrade, close Most and run the new installer.
+Download and run `Most-<version>-win-x64-setup.exe` from the [latest GitHub release](https://github.com/str0yka/most-desktop/releases/latest). Approve the Windows administrator prompt, then choose an installation folder and shortcuts. You can open Most from the last page of setup or run `Most.exe` from the installation folder. Approve the administrator prompt when Most opens.
+
+Close Most before updating and run the new installer. Setup uses your current installation folder and shows your existing shortcut choices.
+
+To remove Most, open **Installed apps** in Windows Settings. Setup keeps your subscriptions and selected server by default. Choose **Delete my Most data** to remove local Most data for the account identified on the uninstall page.
 
 If you used the portable ZIP, close that copy before opening the installed app. Launch the installed app under the same Windows account to use your saved subscriptions.
 
