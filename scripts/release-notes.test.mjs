@@ -103,6 +103,24 @@ test('PR notes that already contain a Markdown list keep their bullets', () => {
     /^- First change \(\[#7\]\(https:\/\/github\.com\/example\/most\/pull\/7\)\)\n- Second change$/mu);
 });
 
+test('release notes use English section headings', () => {
+  const notes = {
+    feat: [{ text: 'Add a server' }],
+    fix: [{ text: 'Correct the connection status' }],
+    other: [{ text: 'Package Most as a ZIP' }],
+  };
+  assert.deepEqual(renderReleaseNotes('0.1.0', notes).match(/^## .+$/gmu), [
+    '## New features',
+    '## Fixes',
+    '## Changes',
+  ]);
+});
+
+test('empty release notes use an English message', () => {
+  const notes = { feat: [], fix: [], other: [] };
+  assert.equal(renderReleaseNotes('0.1.0', notes), '# Most v0.1.0\n\nNo user-facing changes.\n');
+});
+
 test('a previous release outside first-parent history fails rather than falling back to root', async () => {
   await assert.rejects(collectReleaseNotes({
     history: [{ sha: root, subject: 'main 🌉 feat: first feature' }],

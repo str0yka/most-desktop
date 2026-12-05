@@ -127,7 +127,7 @@ export async function collectReleaseNotes({ history, previous, policySha, pullFo
 
 export function renderReleaseNotes(version, notes) {
   const lines = [`# Most v${version}`];
-  for (const [kind, title] of [['feat', 'Новое'], ['fix', 'Исправления'], ['other', 'Изменения']]) {
+  for (const [kind, title] of [['feat', 'New features'], ['fix', 'Fixes'], ['other', 'Changes']]) {
     if (!notes[kind].length) continue;
     lines.push('', `## ${title}`, '');
     for (const { text, pull } of notes[kind]) {
@@ -141,7 +141,7 @@ export function renderReleaseNotes(version, notes) {
       }
     }
   }
-  if (lines.length === 1) lines.push('', 'Нет пользовательских изменений.');
+  if (lines.length === 1) lines.push('', 'No user-facing changes.');
   return `${lines.join('\n')}\n`;
 }
 
