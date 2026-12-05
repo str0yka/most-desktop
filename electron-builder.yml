@@ -21,4 +21,5 @@ nsis:
   perMachine: true
   runAfterFinish: false
   createDesktopShortcut: false
+  include: build/installer.nsh
   artifactName: Most-${version}-win-${arch}-setup.${ext}

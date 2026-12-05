@@ -1,9 +1,12 @@
 const { app, BrowserWindow, clipboard, ipcMain, protocol } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
+const { mkdirSync } = require('node:fs');
 const { readFile } = require('node:fs/promises');
 const { dirname, join } = require('node:path');
 const { createInterface } = require('node:readline');
 
+const appDirectory = app.getAppPath();
+const tunnelDirectory = app.isPackaged ? join(process.resourcesPath, 'tunnel') : join(appDirectory, 'dist');
 const workerError = 'The VPN process is unavailable. Check the build and restart Most.';
 const windowURL = 'tunnel://app/index.html';
 const flagDirectory = join(dirname(require.resolve('flag-icons/package.json')), 'flags', '1x1');
@@ -49,7 +52,7 @@ async function serveAsset({ url, method }) {
 
 class Worker {
   constructor(onState) {
-    this.child = spawn(join(app.getAppPath(), 'dist', 'tunnel.exe'), [join(app.getPath('userData'), 'profiles.bin')], {
+    this.child = spawn(join(tunnelDirectory, 'tunnel.exe'), [join(app.getPath('userData'), 'profiles.bin')], {
       stdio: ['pipe', 'pipe', 'ignore'],
       windowsHide: true,
     });
@@ -187,7 +190,7 @@ function prepareWindowsLaunch() {
     exit 2
   `;
   const result = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command], {
-    env: { ...process.env, MOST_EXECUTABLE: process.execPath, MOST_APP_DIRECTORY: app.getAppPath() },
+    env: { ...process.env, MOST_EXECUTABLE: process.execPath, MOST_APP_DIRECTORY: appDirectory },
     stdio: ['ignore', 'ignore', 'inherit'],
     windowsHide: true,
   });
@@ -196,7 +199,13 @@ function prepareWindowsLaunch() {
   return 'failed';
 }
 
-const launch = process.platform === 'win32' ? prepareWindowsLaunch() : 'ready';
+if (app.isPackaged) {
+  const userData = join(app.getPath('appData'), 'tunnel-vpn');
+  mkdirSync(userData, { recursive: true });
+  app.setPath('userData', userData);
+}
+
+const launch = process.platform === 'win32' && !app.isPackaged ? prepareWindowsLaunch() : 'ready';
 if (launch === 'relaunched') {
   app.exit(0);
 } else if (launch === 'failed') {
