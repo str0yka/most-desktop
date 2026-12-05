@@ -1,5 +1,6 @@
 !include "${PROJECT_DIR}\build\most-location.nsh"
 !include "${PROJECT_DIR}\build\most-options.nsh"
+!include "${PROJECT_DIR}\build\most-uninstall-data.nsh"
 
 !define MOST_RESTART_MANAGER_FILES_IN_USE 234
 
@@ -53,6 +54,7 @@
   !insertmacro defineMostLocation
   !ifdef BUILD_UNINSTALLER
     !insertmacro defineMostProcessCheck un.
+    !insertmacro MOST_UNINSTALL_DATA_DEFINE
   !else
     !insertmacro defineMostProcessCheck ""
   !endif
@@ -85,6 +87,7 @@
 !macro customUnInit
   Call un.MostUseRegisteredLocation
   Call un.MostCheckLocation
+  !insertmacro MOST_UNINSTALL_DATA_INIT
 !macroend
 
 !macro customInstall
@@ -97,4 +100,8 @@
 
 !macro customFinishPage
   !insertmacro MOST_OPTIONS_FINISH
+!macroend
+
+!macro customUnWelcomePage
+  !insertmacro MOST_UNINSTALL_DATA_PAGE
 !macroend

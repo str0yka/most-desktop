@@ -33,12 +33,12 @@ function Invoke-Installer([string] $File, [string] $Arguments = '/S') {
   return $process.ExitCode
 }
 
-function Invoke-QuietRemoval([string] $Directory) {
+function Invoke-QuietRemoval([string] $Directory, [string] $Arguments = '/S') {
   $uninstaller = Get-ChildItem -LiteralPath $Directory -Filter 'Uninstall*.exe' -File | Select-Object -First 1
   if (-not $uninstaller) { throw "Uninstaller not found: $Directory" }
   $copy = Join-Path $env:RUNNER_TEMP "Most Uninstall $(New-Guid).exe"
   Copy-Item -LiteralPath $uninstaller.FullName -Destination $copy
-  Invoke-Installer $copy "/S _?=$Directory"
+  Invoke-Installer $copy "$Arguments _?=$Directory"
 }
 
 function Confirm-Installation([string] $Directory) {
@@ -85,6 +85,12 @@ Confirm-Profile
 if ((Invoke-Installer $Setup '/S --force-run') -ne 0) { throw 'Repeated installation failed.' }
 Confirm-Installation $standardDir
 if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet setup started Most.' }
+Confirm-Profile
+
+if ((Invoke-QuietRemoval $standardDir '/S --delete-app-data') -ne 2) {
+  throw 'Setup accepted personal data removal outside the interactive wizard.'
+}
+Confirm-Installation $standardDir
 Confirm-Profile
 
 if ((Invoke-QuietRemoval $standardDir) -ne 0 -or (Find-MostRegistration) -or (Test-Path -LiteralPath $installKey) -or
