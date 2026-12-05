@@ -15,3 +15,9 @@ publish: null
 win:
   icon: app/assets/most.ico
   requestedExecutionLevel: requireAdministrator
+nsis:
+  oneClick: false
+  perMachine: true
+  runAfterFinish: false
+  createDesktopShortcut: false
+  artifactName: Most-${version}-win-${arch}-setup.${ext}
