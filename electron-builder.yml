@@ -1,0 +1,17 @@
+appId: com.str0yka.most
+productName: Most
+directories:
+  output: dist/installer
+files:
+  - app/**
+extraResources:
+  - from: dist
+    to: tunnel
+    filter:
+      - tunnel.exe
+      - wintun.dll
+      - Wintun-LICENSE.txt
+publish: null
+win:
+  icon: app/assets/most.ico
+  requestedExecutionLevel: requireAdministrator
