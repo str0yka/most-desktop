@@ -23,12 +23,18 @@ $data = [Security.Cryptography.ProtectedData]::Protect($plain, $null, [Security.
 $profileHash = (Get-FileHash -LiteralPath $fixturePath).Hash
 $port = 49211
 
-function Invoke-Setup([string] $File) {
-  $process = Start-Process -FilePath $File -ArgumentList '/S' -PassThru
+function Invoke-Setup([string] $File, [string] $Arguments = '/S') {
+  $process = Start-Process -FilePath $File -ArgumentList $Arguments -PassThru
   if (-not $process.WaitForExit(90000)) {
     throw "Setup did not exit: $File"
   }
   $process.ExitCode
+}
+
+function Invoke-Uninstall([string] $File) {
+  $uninstallerCopy = Join-Path $env:RUNNER_TEMP "Most-Uninstall-$(New-Guid).exe"
+  Copy-Item -LiteralPath $File -Destination $uninstallerCopy
+  Invoke-Setup $uninstallerCopy "/S _?=$(Split-Path -Parent $File)"
 }
 
 function Start-Most([string] $File) {
@@ -97,7 +103,7 @@ if (-not $Update) {
     throw 'The installed app version or Wintun signature is wrong.'
   }
   Close-Most $app $exe
-  if ((Invoke-Setup $uninstaller) -ne 0 -or (Test-Path -LiteralPath $exe) -or
+  if ((Invoke-Uninstall $uninstaller) -ne 0 -or (Test-Path -LiteralPath $exe) -or
       (Test-Path -LiteralPath $shortcut) -or (Get-FileHash -LiteralPath $fixturePath).Hash -ne $profileHash) {
     throw 'Candidate uninstallation or profile retention failed.'
   }
@@ -105,7 +111,7 @@ if (-not $Update) {
   return
 }
 if ((Invoke-Setup $Update) -eq 0) { throw 'Upgrade succeeded while Most was open.' }
-if ((Invoke-Setup $uninstaller) -eq 0) { throw 'Uninstall succeeded while Most was open.' }
+if ((Invoke-Uninstall $uninstaller) -eq 0) { throw 'Uninstall succeeded while Most was open.' }
 if ((Get-FileHash -LiteralPath $exe).Hash -ne $originalHash -or $app.HasExited) { throw 'Blocked operation changed files or closed Most.' }
 Confirm-Window
 Write-Output 'Upgrade and uninstall were blocked with Most open.'
@@ -117,7 +123,7 @@ $app = Start-Most $exe
 Confirm-Window
 Close-Most $app $exe
 $uninstaller = (Get-ChildItem -LiteralPath (Split-Path -Parent $exe) -Filter '*Uninstall*.exe' -File).FullName
-if ((Invoke-Setup $uninstaller) -ne 0 -or (Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $shortcut)) {
+if ((Invoke-Uninstall $uninstaller) -ne 0 -or (Test-Path -LiteralPath $exe) -or (Test-Path -LiteralPath $shortcut)) {
   throw 'Uninstall did not remove the application and shortcut.'
 }
 if ((Get-FileHash -LiteralPath $fixturePath).Hash -ne $profileHash) { throw 'Upgrade or uninstall changed the user profile.' }
