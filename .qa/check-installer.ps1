@@ -33,15 +33,23 @@ function Invoke-Setup([string] $File) {
 
 function Start-Most([string] $File) {
   Write-Host "Launching $File"
-  Start-Process -FilePath $File -ArgumentList "--remote-debugging-port=$port" -PassThru
+  $script:appStderr = Join-Path $env:RUNNER_TEMP "most-$(New-Guid).log"
+  $script:probeProcess = Start-Process -FilePath $File -WorkingDirectory (Split-Path -Parent $File) `
+    -ArgumentList @("--remote-debugging-port=$port", '--enable-logging=stderr') -RedirectStandardError $script:appStderr -PassThru
+  $script:probeProcess
 }
 
 function Confirm-Window([string] $Mode) {
   for ($attempt = 0; $attempt -lt 3; $attempt++) {
     node $VerifyWindow $port $Mode
     if ($LASTEXITCODE -eq 0) { return }
+    if ($script:probeProcess.HasExited) { break }
     Start-Sleep -Milliseconds 500
   }
+  $script:probeProcess.Refresh()
+  Write-Host "Most process started with PID $($script:probeProcess.Id). Exited $($script:probeProcess.HasExited)."
+  if ($script:probeProcess.HasExited) { Write-Host "Most exit code $($script:probeProcess.ExitCode)." }
+  Get-Content -LiteralPath $script:appStderr -ErrorAction Continue
   throw "Most window verification failed (exit $LASTEXITCODE)."
 }
 
@@ -82,6 +90,20 @@ Confirm-Window
 
 $uninstaller = (Get-ChildItem -LiteralPath (Split-Path -Parent $exe) -Filter '*Uninstall*.exe' -File).FullName
 if (-not $uninstaller) { throw 'Uninstaller is missing.' }
+if (-not $Update) {
+  $wintun = Join-Path (Split-Path -Parent $exe) 'resources/tunnel/wintun.dll'
+  if ((Get-Item -LiteralPath $exe).VersionInfo.ProductVersion -notlike '0.2.0*' -or
+      (Get-AuthenticodeSignature -LiteralPath $wintun).Status -ne 'Valid') {
+    throw 'The installed app version or Wintun signature is wrong.'
+  }
+  Close-Most $app $exe
+  if ((Invoke-Setup $uninstaller) -ne 0 -or (Test-Path -LiteralPath $exe) -or
+      (Test-Path -LiteralPath $shortcut) -or (Get-FileHash -LiteralPath $fixturePath).Hash -ne $profileHash) {
+    throw 'Candidate uninstallation or profile retention failed.'
+  }
+  Write-Output 'The exact 0.2.0 Preview installed, opened Most, read the profile and uninstalled on Windows.'
+  return
+}
 if ((Invoke-Setup $Update) -eq 0) { throw 'Upgrade succeeded while Most was open.' }
 if ((Invoke-Setup $uninstaller) -eq 0) { throw 'Uninstall succeeded while Most was open.' }
 if ((Get-FileHash -LiteralPath $exe).Hash -ne $originalHash -or $app.HasExited) { throw 'Blocked operation changed files or closed Most.' }

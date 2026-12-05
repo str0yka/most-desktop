@@ -3,18 +3,20 @@ const mode = process.argv[3];
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function findWindow() {
+  let observedUrls = [];
   for (let attempt = 0; attempt < 30; attempt++) {
     try {
       const response = await fetch('http://127.0.0.1:' + port + '/json/list', {
         signal: AbortSignal.timeout(2000),
       });
       const pages = await response.json();
+      observedUrls = pages.map(({ url }) => url);
       const page = pages.find(({ url }) => url === 'tunnel://app/index.html');
       if (page) return page.webSocketDebuggerUrl;
     } catch {}
     await delay(500);
   }
-  throw new Error('The Most window did not appear.');
+  throw new Error('The Most window did not appear. Last targets ' + JSON.stringify(observedUrls));
 }
 
 async function verify() {
