@@ -33,13 +33,13 @@ let window;
 let worker;
 let quitting = false;
 let rendererReady = false;
-const startupRefreshFailures = [];
+const pendingRefreshFailures = [];
 
 function publishSnapshot(snapshot) {
   if (rendererReady) {
     window.webContents.send('vpn:state', snapshot);
   } else if (snapshot.subscriptionRefresh?.error) {
-    startupRefreshFailures.push(snapshot);
+    pendingRefreshFailures.push(snapshot);
   }
 }
 
@@ -188,6 +188,9 @@ function showWindow() {
       nodeIntegration: false,
     },
   });
+  window.webContents.on('did-start-navigation', ({ isMainFrame, isSameDocument }) => {
+    if (isMainFrame && !isSameDocument) rendererReady = false;
+  });
   window.webContents.on('will-navigate', (event) => event.preventDefault());
   window.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   window.once('ready-to-show', () => window?.show());
@@ -258,7 +261,7 @@ if (launch === 'relaunched') {
       if (event.sender !== window?.webContents || event.senderFrame !== event.sender.mainFrame ||
           event.senderFrame?.url !== windowURL || rendererReady) return;
       rendererReady = true;
-      for (const snapshot of startupRefreshFailures.splice(0)) publishSnapshot(snapshot);
+      for (const snapshot of pendingRefreshFailures.splice(0)) publishSnapshot(snapshot);
     });
     ipcMain.handle('vpn:request', (event, method, value, detail) => {
       const needsValue = methodsWithValue.has(method);
