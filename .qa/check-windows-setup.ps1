@@ -56,54 +56,46 @@ function Confirm-Profile {
   }
 }
 
-function Find-WizardControl($Process, $Property, $Value) {
-  $search = [Windows.Automation.PropertyCondition]::new($Property, $Value)
+function Find-WizardControl($Process, [string] $ClassName, [string] $Text = '') {
   for ($attempt = 0; $attempt -lt 100; $attempt++) {
     $Process.Refresh()
-    if ($Process.HasExited) { throw "Wizard exited before showing $Value (code $($Process.ExitCode))." }
-    if ($Process.MainWindowHandle -ne 0) {
-      $window = [Windows.Automation.AutomationElement]::FromHandle($Process.MainWindowHandle)
-      $control = $window.FindFirst([Windows.Automation.TreeScope]::Descendants, $search)
-      if ($control) { return $control }
-    }
+    if ($Process.HasExited) { throw "Wizard exited before showing $ClassName $Text (code $($Process.ExitCode))." }
+    $control = [InstallerWizard]::Find($Process.Id, $ClassName, $Text)
+    if ($control -ne [IntPtr]::Zero) { return $control }
     Start-Sleep -Milliseconds 300
   }
-  throw "Wizard control not found: $Value"
+  Write-Host "Setup PID $($Process.Id) in session $($Process.SessionId), runner session $((Get-Process -Id $PID).SessionId)"
+  [InstallerWizard]::Describe($Process.Id) | Write-Host
+  throw "Wizard control not found: $ClassName $Text"
 }
 
 function Invoke-WizardButton($Process, [string] $Name) {
-  $control = Find-WizardControl $Process ([Windows.Automation.AutomationElement]::NameProperty) $Name
-  $control.GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
+  $control = Find-WizardControl $Process 'Button' $Name
+  [InstallerWizard]::Click($control)
 }
 
 function Test-InstallWizard {
-  Add-Type -AssemblyName UIAutomationClient
-  Add-Type -AssemblyName UIAutomationTypes
-  $name = [Windows.Automation.AutomationElement]::NameProperty
+  Add-Type -Path (Join-Path $PSScriptRoot 'InstallerWizard.cs')
   $alternate = Join-Path $env:ProgramFiles 'Most Wizard Fixture'
   $wizard = Start-Process -FilePath $setup -PassThru
-  $directory = Find-WizardControl $wizard ([Windows.Automation.AutomationElement]::ControlTypeProperty) ([Windows.Automation.ControlType]::Edit)
-  $path = $directory.GetCurrentPattern([Windows.Automation.ValuePattern]::Pattern)
-  if ($path.Current.Value -ne $standardDir) { throw 'Unexpected installation folder default.' }
-  $path.SetValue($alternate)
+  $directory = Find-WizardControl $wizard 'Edit'
+  if ([InstallerWizard]::Text($directory) -ne $standardDir) { throw 'Unexpected installation folder default.' }
+  [InstallerWizard]::SetText($directory, $alternate)
 
-  $startOption = Find-WizardControl $wizard $name 'Create a Start menu shortcut'
-  $desktopOption = Find-WizardControl $wizard $name 'Create a desktop shortcut'
-  $startToggle = $startOption.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-  $desktopToggle = $desktopOption.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-  if ($startToggle.Current.ToggleState -ne 'On' -or $desktopToggle.Current.ToggleState -ne 'Off') {
+  $startOption = Find-WizardControl $wizard 'Button' 'Create a Start menu shortcut'
+  $desktopOption = Find-WizardControl $wizard 'Button' 'Create a desktop shortcut'
+  if (![InstallerWizard]::Checked($startOption) -or [InstallerWizard]::Checked($desktopOption)) {
     throw 'The wizard showed incorrect shortcut defaults.'
   }
-  $startToggle.Toggle()
+  [InstallerWizard]::SetChecked($startOption, $false)
   if ((Test-Path -LiteralPath $alternate) -or (Find-MostRegistration)) {
     throw 'Setup wrote an installation before the user clicked Install.'
   }
 
   Invoke-WizardButton $wizard 'Install'
-  $launchOption = Find-WizardControl $wizard $name 'Launch Most'
-  $launchToggle = $launchOption.GetCurrentPattern([Windows.Automation.TogglePattern]::Pattern)
-  if ($launchToggle.Current.ToggleState -ne 'Off') { throw 'Launch must default to off.' }
-  $launchToggle.Toggle()
+  $launchOption = Find-WizardControl $wizard 'Button' 'Launch Most'
+  if ([InstallerWizard]::Checked($launchOption)) { throw 'Launch must default to off.' }
+  [InstallerWizard]::SetChecked($launchOption, $true)
   Invoke-WizardButton $wizard 'Finish'
   if (!$wizard.WaitForExit(30000) -or $wizard.ExitCode -ne 0) { throw 'Wizard did not finish.' }
   Confirm-Installation $alternate
