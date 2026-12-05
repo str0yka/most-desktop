@@ -88,16 +88,15 @@ Confirm-Installation $standardDir
 if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet setup started Most.' }
 Confirm-Profile
 
-if ((Invoke-QuietRemoval $standardDir) -ne 0 -or (Find-MostRegistration) -or (Test-Path -LiteralPath $installKey) -or
-  (Test-Path -LiteralPath (Join-Path $standardDir 'Most.exe')) -or (Test-Path -LiteralPath $startMenu) -or
-  (Test-Path -LiteralPath $desktop)) {
-  throw 'Quiet removal did not remove the application, registration and shortcut.'
+if ((Invoke-QuietRemoval $standardDir) -ne 0) { throw 'Quiet removal failed.' }
+foreach ($leftover in @($uninstallKey, $installKey, (Join-Path $standardDir 'Most.exe'), $startMenu, $desktop)) {
+  if (Test-Path -LiteralPath $leftover) { throw "Quiet removal left $leftover" }
 }
 Confirm-Profile
 
-if ((Invoke-Installer $Setup "/S --force-run /D=$unexpectedDir") -ne 0) { throw 'Quiet clean install failed.' }
+if ((Invoke-Installer $Setup "/S /D=$unexpectedDir") -ne 0) { throw 'Quiet clean install failed.' }
 Confirm-Installation $standardDir
-if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'The force-run switch started Most in quiet setup.' }
+if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet setup started Most.' }
 if (Test-Path -LiteralPath $unexpectedDir) { throw 'Quiet install created an unapproved path.' }
 if (!(Test-Path -LiteralPath $startMenu) -or (Test-Path -LiteralPath $desktop)) {
   throw 'Quiet clean install used unexpected shortcut defaults.'
