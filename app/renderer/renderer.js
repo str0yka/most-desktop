@@ -193,8 +193,8 @@ function makeCard(subscriptionID) {
 
   return {
     id: subscriptionID,
-    root, name, ping, refresh, more, menu, copy, remove,
     links, website, support,
+    root, name, ping, refresh, more, menu, copy, remove,
     description: root.querySelector('.subscription-description'),
     error: root.querySelector('.subscription-error'),
     serverList: root.querySelector('.next-server-list'),
