@@ -264,6 +264,13 @@ body[data-layout='glass'] .most-app .subscription-card > .next-server-list {
   color: var(--next-accent);
 }
 
+.subscription-metadata {
+  color: var(--next-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
 .subscription-description {
   margin: 3px 0 5px;
   padding: 8px 9px;
@@ -273,7 +280,12 @@ body[data-layout='glass'] .most-app .subscription-card > .next-server-list {
   font-size: 13px;
   line-height: 1.4;
   overflow-wrap: anywhere;
-  white-space: pre-line;
+  white-space: pre-wrap;
+}
+
+.subscription-description::after {
+  content: '';
+  display: inline-block;
 }
 
 .subscription-error {

@@ -189,6 +189,11 @@ function makeCard(subscriptionID) {
   return {
     id: subscriptionID,
     root, name, ping, refresh, more, menu, copy, remove,
+    updated: root.querySelector('.subscription-updated'),
+    interval: root.querySelector('.subscription-interval'),
+    traffic: root.querySelector('.subscription-traffic'),
+    expiry: root.querySelector('.subscription-expiry'),
+    expiryDate: null,
     description: root.querySelector('.subscription-description'),
     error: root.querySelector('.subscription-error'),
     serverList: root.querySelector('.next-server-list'),
@@ -258,6 +263,64 @@ function announceLatency() {
   }
 }
 
+function parseUnsigned(value) {
+  if (typeof value !== 'string' || !/^\d{1,20}$/.test(value)) return null;
+  const number = BigInt(value);
+  return number <= 18_446_744_073_709_551_615n ? number : null;
+}
+
+function formatLocalDate(date) {
+  const day = String(date.getDate()).padStart(2, '0');
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const year = String(date.getFullYear()).padStart(4, '0');
+  return `${day}.${month}.${year}`;
+}
+
+function formatLastUpdated(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,9})?Z$/.test(value)) return '';
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime()) || date.toISOString().slice(0, 19) !== value.slice(0, 19)) return '';
+  const hour = String(date.getHours()).padStart(2, '0');
+  const minute = String(date.getMinutes()).padStart(2, '0');
+  return `Last updated: ${formatLocalDate(date)} ${hour}:${minute}`;
+}
+
+function formatBytes(bytes) {
+  const units = ['B', 'kB', 'MB', 'GB', 'TB', 'PB', 'EB'];
+  let unitIndex = 0;
+  let unitSize = 1n;
+  while (bytes >= unitSize * 1000n) {
+    unitSize *= 1000n;
+    unitIndex++;
+  }
+  const tenths = (bytes * 10n + unitSize / 2n) / unitSize;
+  const decimal = tenths % 10n;
+  return `${tenths / 10n}${decimal ? `.${decimal}` : ''} ${units[unitIndex]}`;
+}
+
+function renderExpiry(card, now) {
+  const timestamp = card.expiryDate?.getTime();
+  if (timestamp === undefined) show(card.expiry, '');
+  else if (timestamp === 0) show(card.expiry, 'No expiry');
+  else show(card.expiry, `${timestamp > now ? 'Expires' : 'Expired'} ${formatLocalDate(card.expiryDate)}`);
+}
+
+function renderSubscriptionMetadata(card, subscription) {
+  const interval = parseUnsigned(subscription.updateIntervalHours);
+  const used = parseUnsigned(subscription.usedBytes);
+  const total = parseUnsigned(subscription.totalBytes);
+  const expiry = parseUnsigned(subscription.expiresAt);
+  const expiryDate = expiry === null ? null : new Date(Number(expiry) * 1000);
+  const traffic = used === null || total === null ? '' : `${formatBytes(used)} / ${total === 0n ? '∞' : formatBytes(total)}`;
+
+  show(card.updated, formatLastUpdated(subscription.lastUpdatedAt));
+  show(card.interval, interval === null ? '' : `Auto-refresh: ${interval} h`);
+  show(card.traffic, traffic);
+  card.expiryDate = Number.isFinite(expiryDate?.getTime()) ? expiryDate : null;
+  renderExpiry(card, Date.now());
+  show(card.description, typeof subscription.description === 'string' ? subscription.description : '');
+}
+
 function renderCards(subscriptions, canManage, canSelect, pingDisabled) {
   const ids = new Set(subscriptions.map(({ id }) => id));
   for (const [id, card] of cards) {
@@ -276,7 +339,7 @@ function renderCards(subscriptions, canManage, canSelect, pingDisabled) {
     nextCard = card.root.nextElementSibling;
     if (card.name.textContent !== subscription.name) card.name.textContent = subscription.name;
     card.name.title = subscription.name;
-    show(card.description, subscription.description || '');
+    renderSubscriptionMetadata(card, subscription);
     show(card.error, card.message);
 
     const task = subscriptionTask?.id === card.id ? subscriptionTask.kind : null;
@@ -637,7 +700,13 @@ async function initialize() {
     if (!snapshot.reply && !connectionTask) errors.connection = '';
     render();
   });
-  const timer = window.setInterval(updateTimer, 1000);
+  const timer = window.setInterval(() => {
+    updateTimer();
+    const now = Date.now();
+    for (const card of cards.values()) {
+      if (card.expiryDate) renderExpiry(card, now);
+    }
+  }, 1000);
   window.addEventListener('pagehide', () => {
     unsubscribe();
     window.clearInterval(timer);
