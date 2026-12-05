@@ -1,0 +1,50 @@
+name: Most installer verification
+
+on:
+  push:
+    branches: [verify/most-installer-0.2.0]
+
+permissions:
+  contents: read
+
+jobs:
+  runtime:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          path: qa
+          persist-credentials: false
+      - uses: actions/checkout@v7
+        with:
+          ref: 559b1b250fa26f9ba1f32c8164157f940b7ea07c
+          path: source
+          persist-credentials: false
+      - uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: source/go.mod
+          cache-dependency-path: source/go.sum
+      - name: Run packaged app and existing portable ZIP
+        working-directory: source
+        env:
+          HUSKY: '0'
+        run: |
+          git rev-parse HEAD
+          npm ci
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          go test ./internal/subscription ./cmd/tunnel
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run pack:win
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          node scripts/package-windows.cjs "dist/runtime-smoke.zip"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $legacy = Join-Path $env:RUNNER_TEMP "Most portable test"
+          Expand-Archive -LiteralPath 'dist/runtime-smoke.zip' -DestinationPath $legacy
+          $legacyExe = (Get-ChildItem -LiteralPath $legacy -Filter 'Most.exe' -Recurse -File).FullName
+          $pack = Join-Path $env:RUNNER_TEMP "Most пакет"
+          Move-Item -LiteralPath 'dist/installer/win-unpacked' -Destination $pack
+          & ../qa/.qa/check-installer.ps1 -VerifyWindow '../qa/.qa/check-window.cjs' -PackagedExe (Join-Path $pack 'Most.exe') -LegacyExe $legacyExe
