@@ -156,6 +156,7 @@ Var MostLocationStatus
       ${EndIf}
       GetDlgItem $0 $HWNDPARENT 1
       SendMessage $0 ${WM_SETTEXT} 0 "STR:$(^InstallBtn)"
+      !insertmacro MOST_OPTIONS_SHOW
       nsDialogs::Show
     FunctionEnd
 
@@ -180,6 +181,7 @@ Var MostLocationStatus
       ${If} $MostLocationStatus != 0
         Abort
       ${EndIf}
+      !insertmacro MOST_OPTIONS_READ
     FunctionEnd
   !endif
 !macroend

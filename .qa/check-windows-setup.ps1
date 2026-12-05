@@ -14,6 +14,7 @@ $standardDir = Join-Path $env:ProgramFiles 'Most'
 $unexpectedDir = Join-Path $env:ProgramFiles 'Most Override Test'
 $profile = Join-Path $env:APPDATA 'tunnel-vpn\profiles.bin'
 $startMenu = Join-Path ([Environment]::GetFolderPath('CommonPrograms')) 'Most.lnk'
+$desktop = Join-Path ([Environment]::GetFolderPath('CommonDesktopDirectory')) 'Most.lnk'
 $evidence = New-Item -ItemType Directory -Path (Join-Path $env:RUNNER_TEMP 'most-installer-evidence')
 $appGuid = '4e282ccd-98f2-54a6-beaf-e7e3a5454c72'
 $installKey = "HKLM:\SOFTWARE\$appGuid"
@@ -67,19 +68,28 @@ $profileHash = (Get-FileHash -LiteralPath $profile).Hash
 if ((Invoke-Installer $Legacy) -ne 0) { throw 'Published 0.2.0 did not install.' }
 Confirm-Installation $standardDir
 if (-not (Test-Path -LiteralPath $startMenu)) { throw 'Published setup did not create its Start menu shortcut.' }
+Remove-Item -LiteralPath $startMenu
+$shell = New-Object -ComObject WScript.Shell
+$shortcut = $shell.CreateShortcut($desktop)
+$shortcut.TargetPath = Join-Path $standardDir 'Most.exe'
+$shortcut.Save()
 
 if ((Invoke-Installer $Setup "/S /D=$unexpectedDir") -ne 0) { throw 'Upgrade failed.' }
 Confirm-Installation $standardDir
 if (Test-Path -LiteralPath $unexpectedDir) { throw 'Upgrade redirected the registered install path.' }
+if ((Test-Path -LiteralPath $startMenu) -or !(Test-Path -LiteralPath $desktop)) {
+  throw 'Quiet upgrade did not retain the existing shortcut choices.'
+}
 Confirm-Profile
 
-if ((Invoke-Installer $Setup) -ne 0) { throw 'Repeated installation failed.' }
+if ((Invoke-Installer $Setup '/S --force-run') -ne 0) { throw 'Repeated installation failed.' }
 Confirm-Installation $standardDir
 if (Get-Process Most -ErrorAction SilentlyContinue) { throw 'Quiet setup started Most.' }
 Confirm-Profile
 
 if ((Invoke-QuietRemoval $standardDir) -ne 0 -or (Find-MostRegistration) -or (Test-Path -LiteralPath $installKey) -or
-  (Test-Path -LiteralPath (Join-Path $standardDir 'Most.exe')) -or (Test-Path -LiteralPath $startMenu)) {
+  (Test-Path -LiteralPath (Join-Path $standardDir 'Most.exe')) -or (Test-Path -LiteralPath $startMenu) -or
+  (Test-Path -LiteralPath $desktop)) {
   throw 'Quiet removal did not remove the application, registration and shortcut.'
 }
 Confirm-Profile
@@ -87,6 +97,9 @@ Confirm-Profile
 if ((Invoke-Installer $Setup "/S /D=$unexpectedDir") -ne 0) { throw 'Quiet clean install failed.' }
 Confirm-Installation $standardDir
 if (Test-Path -LiteralPath $unexpectedDir) { throw 'Quiet install created an unapproved path.' }
+if (!(Test-Path -LiteralPath $startMenu) -or (Test-Path -LiteralPath $desktop)) {
+  throw 'Quiet clean install used unexpected shortcut defaults.'
+}
 if ((Invoke-QuietRemoval $standardDir) -ne 0 -or (Find-MostRegistration)) {
   throw 'Quiet removal after a clean install failed.'
 }
