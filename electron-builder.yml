@@ -14,7 +14,7 @@ extraResources:
 publish: null
 win:
   icon: app/assets/most.ico
-  requestedExecutionLevel: requireAdministrator
+  requestedExecutionLevel: asInvoker
 nsis:
   oneClick: false
   perMachine: true
