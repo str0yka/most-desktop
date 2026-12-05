@@ -7,6 +7,7 @@
   "scripts": {
     "prepare": "node scripts/install-hooks.mjs",
     "build": "node scripts/build.cjs",
+    "pack:win": "npm run build && electron-builder --dir --win --x64 --publish never",
     "start": "electron .",
     "dev": "node scripts/dev.cjs",
     "lint:commits": "node scripts/lint-commits.mjs",
@@ -19,6 +20,7 @@
     "@commitlint/load": "21.2.4",
     "@commitlint/types": "21.3.0",
     "electron": "45.5.0",
+    "electron-builder": "26.18.1",
     "husky": "9.1.7"
   },
   "dependencies": {

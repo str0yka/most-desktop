@@ -1,9 +1,13 @@
 const { app, BrowserWindow, clipboard, ipcMain, protocol } = require('electron');
 const { spawn, spawnSync } = require('node:child_process');
+const { mkdirSync } = require('node:fs');
 const { readFile } = require('node:fs/promises');
-const { dirname, join } = require('node:path');
+const { basename, dirname, join } = require('node:path');
 const { createInterface } = require('node:readline');
 
+const appDirectory = app.getAppPath();
+const usesAsar = app.isPackaged && basename(appDirectory) === 'app.asar';
+const tunnelDirectory = usesAsar ? join(process.resourcesPath, 'tunnel') : join(appDirectory, 'dist');
 const workerError = 'The VPN process is unavailable. Check the build and restart Most.';
 const windowURL = 'tunnel://app/index.html';
 const flagDirectory = join(dirname(require.resolve('flag-icons/package.json')), 'flags', '1x1');
@@ -49,7 +53,7 @@ async function serveAsset({ url, method }) {
 
 class Worker {
   constructor(onState) {
-    this.child = spawn(join(app.getAppPath(), 'dist', 'tunnel.exe'), [join(app.getPath('userData'), 'profiles.bin')], {
+    this.child = spawn(join(tunnelDirectory, 'tunnel.exe'), [join(app.getPath('userData'), 'profiles.bin')], {
       stdio: ['pipe', 'pipe', 'ignore'],
       windowsHide: true,
     });
@@ -183,17 +187,34 @@ function prepareWindowsLaunch() {
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) { exit 0 }
 
-    Start-Process -FilePath $env:MOST_EXECUTABLE -WorkingDirectory $env:MOST_APP_DIRECTORY -ArgumentList '.' -Verb RunAs
+    $launchOptions = @{
+      FilePath = $env:MOST_EXECUTABLE
+      WorkingDirectory = $env:MOST_APP_DIRECTORY
+      Verb = 'RunAs'
+    }
+    if ($env:MOST_APP_ARGUMENT) { $launchOptions.ArgumentList = $env:MOST_APP_ARGUMENT }
+    Start-Process @launchOptions
     exit 2
   `;
   const result = spawnSync(powershell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', command], {
-    env: { ...process.env, MOST_EXECUTABLE: process.execPath, MOST_APP_DIRECTORY: app.getAppPath() },
+    env: {
+      ...process.env,
+      MOST_EXECUTABLE: process.execPath,
+      MOST_APP_DIRECTORY: usesAsar ? dirname(process.execPath) : appDirectory,
+      MOST_APP_ARGUMENT: usesAsar ? '' : '.',
+    },
     stdio: ['ignore', 'ignore', 'inherit'],
     windowsHide: true,
   });
   if (result.status === 0) return 'ready';
   if (result.status === 2) return 'relaunched';
   return 'failed';
+}
+
+if (usesAsar) {
+  const userData = join(app.getPath('appData'), 'tunnel-vpn');
+  mkdirSync(userData, { recursive: true });
+  app.setPath('userData', userData);
 }
 
 const launch = process.platform === 'win32' ? prepareWindowsLaunch() : 'ready';
