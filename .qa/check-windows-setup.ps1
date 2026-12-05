@@ -110,8 +110,29 @@ function Test-InstallWizard {
     if (!$app) { Start-Sleep -Milliseconds 500 }
   }
   if (!$app) { throw 'Most did not open after Finish with the launch option selected.' }
+  if ((Invoke-QuietRemoval $alternate) -ne 2) { throw 'Removal did not wait for the open Most window.' }
+  Confirm-Installation $alternate
   if (!$app.CloseMainWindow() -or !$app.WaitForExit(30000)) { throw 'Most did not close normally.' }
-  if ((Invoke-QuietRemoval $alternate) -ne 0 -or (Find-MostRegistration)) { throw 'Alternate-folder removal failed.' }
+  $tunnelPath = Join-Path $alternate 'resources\tunnel\tunnel.exe'
+  $closed = $false
+  for ($attempt = 0; $attempt -lt 30; $attempt++) {
+    $running = @(Get-CimInstance Win32_Process -Filter "Name = 'Most.exe' OR Name = 'tunnel.exe'" |
+      Where-Object { $_.ExecutablePath -in @($appPath, $tunnelPath) })
+    if (!$running.Count) { $closed = $true; break }
+    Start-Sleep -Milliseconds 500
+  }
+  if (!$closed) { throw 'Most still had a process in the installation folder after closing.' }
+  $helper = Join-Path (Split-Path -Parent (Split-Path -Parent $setup)) 'installer-helper.exe'
+  & $helper check installed $alternate
+  if ($LASTEXITCODE) { throw 'The alternate folder failed the installed path check before removal.' }
+  for ($attempt = 0; $attempt -lt 4; $attempt++) {
+    $exitCode = Invoke-QuietRemoval $alternate
+    if ($exitCode -eq 0) { break }
+    if ($exitCode -ne 2) { throw "Alternate-folder removal failed with code $exitCode." }
+    Confirm-Installation $alternate
+    Start-Sleep -Seconds 2
+  }
+  if ($exitCode -ne 0 -or (Find-MostRegistration)) { throw 'Alternate-folder removal failed after Most closed.' }
   Confirm-Profile
   'Custom folder, unchecked shortcuts, and opt-in window launch passed.' |
     Set-Content -LiteralPath (Join-Path $evidence.FullName 'wizard.txt')
