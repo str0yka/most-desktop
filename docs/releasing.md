@@ -17,7 +17,7 @@ Configure the Windows signing certificate using the repository secrets `WIN_CSC_
 
 To build a test installer without a certificate, enable `unsigned` when you start Preview. Download the `most-unsigned-preview` artifact from the workflow run and verify its SHA-256 using `preview.json`.
 
-Versions 0.2.0 and 0.3.0 have explicit exceptions for public unsigned releases. For those tags, start Publish with `unsigned` enabled and enter the run ID for the checked unsigned Preview. Windows may show an unknown publisher warning. For signed releases, leave `unsigned` off in both runs and use `most-release-preview`.
+Versions 0.2.0, 0.3.0, and 0.4.0 have explicit exceptions for public unsigned releases. For those tags, start Publish with `unsigned` enabled and enter the run ID for the checked unsigned Preview. Windows may show an unknown publisher warning. For signed releases, leave `unsigned` off in both runs and use `most-release-preview`.
 
 The installed app includes Electron and Chromium license files in the program directory. The Wintun license and the notices and source links for the Go dependencies are in `resources/tunnel`. The app archive includes the flag, icon, and font notices.
 

@@ -13,7 +13,7 @@ on:
         description: ID of the successful Preview run when publishing
         type: string
       unsigned:
-        description: Build an unsigned Preview or publish an approved unsigned 0.2.0 or 0.3.0 release
+        description: Build an unsigned Preview or publish an approved unsigned release for 0.2.0, 0.3.0, or 0.4.0
         type: boolean
         default: false
 
