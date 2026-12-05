@@ -71,7 +71,7 @@ if (-not (Test-Path -LiteralPath $startMenu)) { throw 'Published setup did not c
 Remove-Item -LiteralPath $startMenu
 $shell = New-Object -ComObject WScript.Shell
 $shortcut = $shell.CreateShortcut($desktop)
-$shortcut.TargetPath = Join-Path $standardDir 'Most.exe'
+$shortcut.TargetPath = '%ProgramFiles%\Most\Most.exe'
 $shortcut.Save()
 
 if ((Invoke-Installer $Setup "/S /D=$unexpectedDir") -ne 0) { throw 'Upgrade failed.' }
