@@ -120,14 +120,15 @@ test('Publish accepts an existing matching tag and recovers an empty upload stub
   assert.deepEqual(fixture.state.writes, ['delete stub', 'upload', 'publish']);
 });
 
-test('Publish allows unsigned releases only for the two approved tags', async () => {
-  for (const version of ['0.2.0', '0.3.0']) {
+test('Publish allows unsigned releases only for the approved tags', async () => {
+  for (const version of ['0.2.0', '0.3.0', '0.4.0']) {
     const candidate = { ...preview, version, packagePath: artifactName(version), unsigned: true };
     const allowed = publishingFixture({ candidate });
     assert.equal((await allowed.publish()).draft, false);
   }
-  for (const version of ['0.2.1', '0.3.1', '0.4.0']) {
-    const rejected = publishingFixture({ candidate: { ...preview, version, unsigned: true } });
+  for (const version of ['0.2.1', '0.3.1', '0.4.1', '0.5.0']) {
+    const candidate = { ...preview, version, packagePath: artifactName(version), unsigned: true };
+    const rejected = publishingFixture({ candidate });
     await assert.rejects(rejected.publish(), /A Windows signature is required/);
     assert.deepEqual(rejected.state.writes, []);
   }
