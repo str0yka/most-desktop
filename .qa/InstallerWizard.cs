@@ -12,8 +12,6 @@ public static class InstallerWizard
     [DllImport("user32.dll")] static extern bool EnumWindows(WindowCallback callback, IntPtr parameter);
     [DllImport("user32.dll")] static extern bool EnumChildWindows(IntPtr window, WindowCallback callback, IntPtr parameter);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out int process);
-    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
-    [DllImport("user32.dll")] static extern bool IsWindowEnabled(IntPtr window);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
     static extern int GetClassName(IntPtr window, StringBuilder name, int capacity);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)]
@@ -87,7 +85,7 @@ public static class InstallerWizard
                 if (diagnostic) windows.Add(root);
                 EnumChildWindows(root, (child, childState) =>
                 {
-                    if (diagnostic || (IsWindowVisible(child) && IsWindowEnabled(child))) windows.Add(child);
+                    windows.Add(child);
                     return true;
                 }, IntPtr.Zero);
             }
