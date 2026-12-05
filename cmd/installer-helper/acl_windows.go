@@ -51,6 +51,8 @@ func verifyDirectoryACL(sd *windows.SECURITY_DESCRIPTOR, root, target bool) erro
 	const mutationRights = windows.GENERIC_WRITE | windows.GENERIC_ALL |
 		windows.DELETE | windows.WRITE_DAC | windows.WRITE_OWNER | fileDeleteChild |
 		windows.FILE_WRITE_DATA | windows.FILE_WRITE_EA | windows.FILE_WRITE_ATTRIBUTES
+	const readAndExecute = windows.FILE_GENERIC_READ | windows.FILE_GENERIC_EXECUTE
+	var localRead, inheritedRead windows.ACCESS_MASK
 	for index := uint32(0); index < uint32(dacl.AceCount); index++ {
 		var ace *windows.ACCESS_ALLOWED_ACE
 		if err := windows.GetAce(dacl, index, &ace); err != nil {
@@ -61,8 +63,9 @@ func verifyDirectoryACL(sd *windows.SECURITY_DESCRIPTOR, root, target bool) erro
 		}
 		switch ace.Header.AceType {
 		case windows.ACCESS_DENIED_ACE_TYPE:
-			// A deny ACE never grants access. Do not rely on it to cancel a grant.
-			continue
+			if !target {
+				continue
+			}
 		case windows.ACCESS_ALLOWED_ACE_TYPE:
 		default:
 			return errUnsafeACL
@@ -83,6 +86,12 @@ func verifyDirectoryACL(sd *windows.SECURITY_DESCRIPTOR, root, target bool) erro
 		if trustedPrincipal(sid) || (inheritOnly && sid.IsWellKnown(windows.WinCreatorOwnerSid)) {
 			continue
 		}
+		if ace.Header.AceType == windows.ACCESS_DENIED_ACE_TYPE {
+			if ace.Mask&(readAndExecute|windows.GENERIC_READ|windows.GENERIC_EXECUTE|windows.GENERIC_ALL) != 0 {
+				return errUnsafeACL
+			}
+			continue
+		}
 		// The standard system volume root lets authenticated users add a subdirectory.
 		// This right cannot remove an existing child or set a reparse point on the root.
 		forbidden := windows.ACCESS_MASK(mutationRights)
@@ -92,6 +101,25 @@ func verifyDirectoryACL(sd *windows.SECURITY_DESCRIPTOR, root, target bool) erro
 		if ace.Mask&forbidden != 0 {
 			return errUnsafeACL
 		}
+		if target && (sid.IsWellKnown(windows.WinBuiltinUsersSid) || sid.IsWellKnown(windows.WinAuthenticatedUserSid) || sid.IsWellKnown(windows.WinWorldSid)) {
+			mask := ace.Mask
+			if mask&windows.GENERIC_READ != 0 {
+				mask |= windows.FILE_GENERIC_READ
+			}
+			if mask&windows.GENERIC_EXECUTE != 0 {
+				mask |= windows.FILE_GENERIC_EXECUTE
+			}
+			if !inheritOnly {
+				localRead |= mask
+			}
+			const inheritFilesAndDirectories = windows.OBJECT_INHERIT_ACE | windows.CONTAINER_INHERIT_ACE
+			if ace.Header.AceFlags&(inheritFilesAndDirectories|windows.NO_PROPAGATE_INHERIT_ACE) == inheritFilesAndDirectories {
+				inheritedRead |= mask
+			}
+		}
+	}
+	if target && (localRead&readAndExecute != readAndExecute || inheritedRead&readAndExecute != readAndExecute) {
+		return errUnsafeACL
 	}
 	return nil
 }

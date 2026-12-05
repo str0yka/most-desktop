@@ -21,6 +21,7 @@ func TestSplitInstallPath(t *testing.T) {
 		`C:\Other\\Most`, `C:\Most.`, `C:\Most `, `C:\Most:stream`, `C:\Most?`, "C:\\Most\x00",
 		`C:\AUX`, `C:\folder\COM2.txt`, `C:\folder\LPT¹.txt`, `C:\folder\NUL .txt`,
 		`C:\` + strings.Repeat("😀", 128),
+		`C:\` + strings.Repeat("a", 105) + `\` + strings.Repeat("b", 105),
 	} {
 		t.Run(path, func(t *testing.T) {
 			if _, _, err := splitInstallPath(path); !errors.Is(err, errInvalidPath) {
@@ -31,13 +32,16 @@ func TestSplitInstallPath(t *testing.T) {
 }
 
 func TestVerifyDirectoryACL(t *testing.T) {
-	const readOnly = "(A;;FRFX;;;BU)"
+	const readOnly = "(A;OICI;FRFX;;;BU)"
 	tests := []struct {
 		name, sddl   string
 		root, target bool
 		safe         bool
 	}{
 		{name: "protected creation", sddl: protectedDirectorySDDL, target: true, safe: true},
+		{name: "administrators only", sddl: "O:BAD:P(A;OICI;FA;;;BA)(A;OICI;FA;;;SY)", target: true},
+		{name: "read blocked in new files", sddl: "O:BAD:P(A;;FRFX;;;BU)", target: true},
+		{name: "deny read", sddl: "O:BAD:P(D;OICI;GR;;;AU)" + readOnly, target: true},
 		{name: "TrustedInstaller owner", sddl: "O:" + trustedInstallerSID + "D:" + readOnly, target: true, safe: true},
 		{name: "default root inheritance", sddl: "O:SYD:(A;;LC;;;AU)(A;OICIIO;SDGXGWGR;;;AU)" + readOnly, root: true, safe: true},
 		{name: "root allows delete child", sddl: "O:SYD:(A;;0x40;;;AU)" + readOnly, root: true},

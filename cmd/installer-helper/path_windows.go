@@ -30,6 +30,8 @@ var (
 const (
 	directoryRead  = windows.READ_CONTROL | windows.FILE_READ_ATTRIBUTES | windows.SYNCHRONIZE
 	directoryShare = windows.FILE_SHARE_READ | windows.FILE_SHARE_WRITE
+	// NSIS uses MAX_PATH. Leave room for the package's nested resource paths.
+	maxInstallPath = 210
 	// Match Program Files read access for desktop users and app containers.
 	protectedDirectorySDDL = "O:BAD:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)(A;OICI;GRGX;;;AC)(A;OICI;GRGX;;;S-1-15-2-2)"
 )
@@ -55,7 +57,7 @@ func checkPath(path string, action pathAction) (int, error) {
 }
 
 func splitInstallPath(path string) (root string, names []string, err error) {
-	if len(path) < 4 || path[1] != ':' || path[2] != '\\' || !utf8.ValidString(path) {
+	if len(path) < 4 || path[1] != ':' || path[2] != '\\' || !utf8.ValidString(path) || len(utf16.Encode([]rune(path))) > maxInstallPath {
 		return "", nil, errInvalidPath
 	}
 	drive := path[0] | 0x20
@@ -174,6 +176,9 @@ func openVolumeRoot(root string) (*os.File, error) {
 	if windows.GetDriveType(rootName) != windows.DRIVE_FIXED {
 		return nil, errInvalidPath
 	}
+	if err := checkDriveRemovalPolicy(root[:2]); err != nil {
+		return nil, err
+	}
 	driveTarget, err := dosDeviceTarget(root[:2])
 	if err != nil {
 		return nil, err
@@ -218,6 +223,37 @@ func openVolumeRoot(root string) (*os.File, error) {
 		return nil, windows.ERROR_WRITE_PROTECT
 	}
 	return file, nil
+}
+
+func checkDriveRemovalPolicy(drive string) error {
+	device, err := windows.UTF16PtrFromString(`\\.\` + drive)
+	if err != nil {
+		return err
+	}
+	handle, err := windows.CreateFile(device, 0, windows.FILE_SHARE_READ|windows.FILE_SHARE_WRITE|windows.FILE_SHARE_DELETE,
+		nil, windows.OPEN_EXISTING, 0, 0)
+	if err != nil {
+		return fmt.Errorf("open drive to check removal policy: %w", err)
+	}
+	defer windows.CloseHandle(handle)
+	const ioctlStorageGetHotplugInfo = 0x002d0c14
+	var info struct {
+		size               uint32
+		mediaRemovable     byte
+		mediaHotplug       byte
+		deviceHotplug      byte
+		writeCacheOverride byte
+	}
+	var returned uint32
+	err = windows.DeviceIoControl(handle, ioctlStorageGetHotplugInfo, nil, 0,
+		(*byte)(unsafe.Pointer(&info)), uint32(unsafe.Sizeof(info)), &returned, nil)
+	if err != nil {
+		return fmt.Errorf("check drive removal policy: %w", err)
+	}
+	if returned < uint32(unsafe.Sizeof(info)) || info.mediaRemovable != 0 || info.mediaHotplug != 0 || info.deviceHotplug != 0 {
+		return errInvalidPath
+	}
+	return nil
 }
 
 func dosDeviceTarget(device string) (string, error) {

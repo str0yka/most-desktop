@@ -38,7 +38,8 @@ function Invoke-QuietRemoval([string] $Directory) {
 
 function Confirm-Installation([string] $Directory) {
   $registered = @(Find-MostRegistration)
-  if ($registered.Count -ne 1 -or $registered[0].InstallLocation.TrimEnd('\') -ne $Directory -or
+  if ($registered.Count -ne 1 -or $registered[0].UninstallString -notmatch '^"([^"]+)"' -or
+    (Split-Path -Parent $Matches[1]) -ne $Directory -or
     -not (Test-Path -LiteralPath (Join-Path $Directory 'Most.exe') -PathType Leaf)) {
     throw "Expected a single machine installation at $Directory"
   }
