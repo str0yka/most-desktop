@@ -1,52 +1,41 @@
-name: Most installer verification
+name: Most installer candidate verification
 
 on:
   push:
     branches: [verify/most-installer-0.2.0]
 
 permissions:
+  actions: read
   contents: read
 
 jobs:
-  installer:
+  preview-installer:
     runs-on: windows-latest
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
         with:
-          path: qa
-          persist-credentials: false
-      - uses: actions/checkout@v7
-        with:
-          ref: 8b86569311a0b3de85c753a93e6a7343294141af
-          path: source
           persist-credentials: false
       - uses: actions/setup-node@v7
         with:
           node-version: '22'
-      - uses: actions/setup-go@v7
-        with:
-          go-version-file: source/go.mod
-          cache-dependency-path: source/go.sum
-      - name: Exercise install, active-process guard, upgrade and removal
-        working-directory: source
+      - name: Install and verify the exact approved Preview
         env:
-          HUSKY: '0'
+          GH_TOKEN: ${{ github.token }}
+          PREVIEW_RUN: '47532718035'
         run: |
-          git rev-parse HEAD
-          npm ci
+          gh run watch $env:PREVIEW_RUN --repo $env:GITHUB_REPOSITORY --exit-status --interval 5
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:GOCACHE = go env GOCACHE
-          $env:GOMODCACHE = go env GOMODCACHE
-          npm run dist:win -- --config.compression=store
+          gh run download $env:PREVIEW_RUN --repo $env:GITHUB_REPOSITORY --name most-unsigned-preview --dir candidate
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $first = Join-Path $env:RUNNER_TEMP 'Most first setup.exe'
-          Copy-Item -Path 'dist/installer/*-win-x64-setup.exe' -Destination $first
-          npm version prerelease --preid test --no-git-tag-version --ignore-scripts
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $env:GOCACHE = go env GOCACHE
-          $env:GOMODCACHE = go env GOMODCACHE
-          npm run dist:win -- --config.compression=store
-          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          $second = (Get-ChildItem -Path 'dist/installer/Most-*-test.*-win-x64-setup.exe' -File).FullName
-          & ../qa/.qa/check-installer.ps1 -VerifyWindow '../qa/.qa/check-window.cjs' -Setup $first -Update $second
+          $manifest = Get-Content -Raw -LiteralPath 'candidate/preview.json' | ConvertFrom-Json
+          $setup = (Resolve-Path -LiteralPath 'candidate/Most-0.2.0-win-x64-setup.exe').Path
+          if ($manifest.sha -ne '39a497fbdb1ada87b98af55b3f81bad0658cf636' -or $manifest.version -ne '0.2.0' -or -not $manifest.unsigned -or
+              (Get-FileHash -LiteralPath $setup).Hash -ne $manifest.packageSha256) {
+            throw 'The downloaded installer does not match the approved Preview.'
+          }
+          if ((Get-AuthenticodeSignature -LiteralPath $setup).Status -ne 'NotSigned') {
+            throw 'The installer is not the expected unsigned 0.2.0 package.'
+          }
+          Write-Host "Approved setup hash $($manifest.packageSha256)"
+          ./.qa/check-installer.ps1 -VerifyWindow './.qa/check-window.cjs' -Setup $setup
