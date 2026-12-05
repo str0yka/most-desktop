@@ -26,5 +26,8 @@
   },
   "dependencies": {
     "flag-icons": "7.6.0"
+  },
+  "overrides": {
+    "tar": "8.1.3"
   }
 }
