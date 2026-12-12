@@ -1,5 +1,6 @@
 "use strict";
 
+const { build } = require('esbuild');
 const { readFile } = require('node:fs/promises');
 const { createServer } = require('node:http');
 const { dirname, extname, join } = require('node:path');
@@ -7,8 +8,12 @@ const { dirname, extname, join } = require('node:path');
 const host = '127.0.0.1';
 const port = 5173;
 const url = `http://${host}:${port}/`;
-const rendererDirectory = join(__dirname, '..', 'app', 'renderer');
+const rendererDirectory = join(__dirname, '..', 'src', 'renderer', 'public');
 const flagDirectory = join(dirname(require.resolve('flag-icons/package.json')), 'flags', '1x1');
+const scripts = new Map([
+  ['/renderer.js', join(__dirname, '..', 'src', 'renderer', 'index.tsx')],
+  ['/dev-vpn.js', join(__dirname, '..', 'src', 'dev', 'index.ts')],
+]);
 const contentTypes = new Map([
   ['.css', 'text/css; charset=utf-8'],
   ['.html', 'text/html; charset=utf-8'],
@@ -19,7 +24,6 @@ const contentTypes = new Map([
 ]);
 
 function resolveAsset(pathname) {
-  if (pathname === '/dev-vpn.js') return join(__dirname, 'dev-vpn.js');
   if (pathname === '/favicon.ico') return join(__dirname, '..', 'app', 'assets', 'most.ico');
 
   const flag = /^\/flags\/([a-z]{2}\.svg)$/.exec(pathname);
@@ -38,7 +42,8 @@ const server = createServer(async (request, response) => {
 
   const [path] = request.url.split('?', 1);
   const pathname = path === '/' ? '/index.html' : path;
-  const file = resolveAsset(pathname);
+  const entry = scripts.get(pathname);
+  const file = entry ?? resolveAsset(pathname);
   const contentType = contentTypes.get(extname(pathname));
   if (!file || !contentType) {
     response.writeHead(404).end();
@@ -46,7 +51,16 @@ const server = createServer(async (request, response) => {
   }
 
   try {
-    let content = await readFile(file);
+    let content = entry
+      ? (await build({
+          entryPoints: [entry],
+          bundle: true,
+          write: false,
+          platform: 'browser',
+          target: 'chrome130',
+          jsx: 'automatic',
+        })).outputFiles[0].contents
+      : await readFile(file);
     if (pathname === '/index.html') {
       content = content.toString('utf8')
         .replace('<title>Most</title>', '<title>Most (browser dev)</title>')

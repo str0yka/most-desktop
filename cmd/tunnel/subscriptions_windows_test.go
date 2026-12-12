@@ -335,6 +335,7 @@ func TestSubscriptionChangesWhileConnected(t *testing.T) {
 	active := profile{ID: "one", URL: "https://provider.example/token", Name: "Initial", Servers: []subscription.Server{server}}
 	selected := active.rowID(server.ID)
 	connectedAt := time.Now()
+	active.LastUpdatedAt = connectedAt.Add(-time.Hour).UTC()
 	pipe := &switchEngineInput{Writer: io.Discard}
 	done := make(chan struct{})
 	t.Cleanup(func() { close(done) })
@@ -372,8 +373,10 @@ func TestSubscriptionChangesWhileConnected(t *testing.T) {
 	if err != nil || len(persisted) != 2 || persisted[0].Name != active.Name || persistedSelection != selected {
 		t.Fatalf("refused refresh changed persisted state, selected = %q, err = %v", persistedSelection, err)
 	}
-	if app.state.Subscriptions[0].Name != active.Name {
-		t.Fatal("refused refresh changed visible state")
+	if app.state.Subscriptions[0].Name != active.Name || !app.state.Subscriptions[0].LastUpdatedAt.Equal(active.LastUpdatedAt) ||
+		!persisted[0].LastUpdatedAt.Equal(active.LastUpdatedAt) || app.state.Status != connected ||
+		app.state.SelectedID != selected || !app.state.ConnectedAt.Equal(connectedAt) || pipe.closed {
+		t.Fatal("refused refresh changed visible state, last success, or active connection")
 	}
 
 	refresh := subscriptionDownload{

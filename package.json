@@ -3,16 +3,22 @@
   "version": "0.4.0",
   "private": true,
   "description": "Windows VPN client built with Go and Electron",
-  "main": "app/main.cjs",
+  "main": "app/out/main.cjs",
   "scripts": {
     "prepare": "node scripts/install-hooks.mjs",
-    "build": "node scripts/build.cjs",
+    "build": "npm run build:client && node scripts/build.cjs",
     "pack:win": "npm run build -- --notices && electron-builder --dir --win --x64 --publish never",
     "start": "electron .",
     "dev": "node scripts/dev.cjs",
     "dist:win": "npm run build -- --notices --installer-helper && node scripts/dist-windows.cjs",
     "lint:commits": "node scripts/lint-commits.mjs",
-    "check:pr": "node scripts/check-pull-request.mjs"
+    "check:pr": "node scripts/check-pull-request.mjs",
+    "test:ui": "npm run build:client && playwright test",
+    "build:client": "node scripts/build-client.mjs",
+    "typecheck": "tsc -p tsconfig.shared.json && tsc -p tsconfig.main.json && tsc -p tsconfig.preload.json && tsc -p tsconfig.renderer.json && tsc -p tsconfig.tests.json",
+    "test:client": "npm run build:client && node scripts/test-client.mjs && node --test tests/main/*.test.cjs",
+    "test:electron": "npm run build:client && electron tests/electron.cjs",
+    "check:package": "node scripts/check-package.cjs && electron tests/electron.cjs --archive"
   },
   "devDependencies": {
     "@commitlint/cli": "21.2.4",
@@ -20,9 +26,18 @@
     "@commitlint/lint": "21.2.4",
     "@commitlint/load": "21.2.4",
     "@commitlint/types": "21.3.0",
+    "@electron/asar": "3.4.1",
+    "@playwright/test": "1.66.0",
+    "@types/node": "22.20.8",
+    "@types/react": "19.3.3",
+    "@types/react-dom": "19.3.0",
     "electron": "45.5.0",
     "electron-builder": "26.18.1",
-    "husky": "9.1.7"
+    "esbuild": "0.28.2",
+    "husky": "9.1.7",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "typescript": "6.0.3"
   },
   "dependencies": {
     "flag-icons": "7.6.0"

@@ -31,13 +31,29 @@ npm.cmd ci
 
 Approve the Windows administrator prompt. Most needs it to set up the virtual network adapter. To launch again without rebuilding, run `npm.cmd start`.
 
+## Develop the client
+
+Run `npm.cmd run dev` and open http://127.0.0.1:5173/ to preview the React interface with simulated data. Reload the page after editing the sources. The preview runs without Go or administrator privileges.
+
+Run these checks on Windows x64 after installing dependencies.
+
+```powershell
+npx.cmd playwright install chromium --only-shell
+npm.cmd run typecheck
+npm.cmd run test:client
+npm.cmd run test:ui
+npm.cmd run test:electron
+```
+
+The tests use synthetic profiles. The Electron check loads the production renderer and preload with simulated VPN replies. To rebuild the client alone, run `npm.cmd run build:client`. It replaces `app/out` and leaves the native binaries in `dist` intact.
+
 ## Connect to a VPN
 
 1. Select **Add subscription**, paste your provider's HTTPS URL, and submit the form.
 2. Select a server.
 3. Select the power button to connect. The connection timer starts once Most verifies the tunnel.
 
-Disconnect before switching servers. Closing Most also disconnects the VPN.
+To switch servers while connected, select a different server. Most disconnects from the current server and connects to the selected one. Closing Most also disconnects the VPN.
 
 ## Contributing
 
