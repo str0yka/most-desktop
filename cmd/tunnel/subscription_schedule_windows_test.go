@@ -54,6 +54,27 @@ func TestScheduledRefreshUpdatesOverdueSubscriptionsInOrder(t *testing.T) {
 	fixture.expectNoRequest()
 }
 
+func TestRefreshOfAnotherSubscriptionDoesNotReplaceScheduledDownload(t *testing.T) {
+	fixture := newRefreshFixture(t)
+	due := fixture.profile("due", new(uint64(1)), fixture.now().Add(-2*time.Hour))
+	other := fixture.profile("other", nil, fixture.now())
+	fixture.save([]profile{due, other})
+	worker := fixture.start()
+	if worker.next().State.RefreshingSubscriptionID != due.ID {
+		t.Fatal("expected scheduled download")
+	}
+	call := fixture.next(due.ID)
+	worker.send(request{ID: 1, Method: "refreshSubscription", Value: other.ID})
+	reply := worker.next()
+	if reply.ID != 1 || reply.SubscriptionRefresh == nil || reply.SubscriptionRefresh.SubscriptionID != other.ID ||
+		reply.SubscriptionRefresh.Error == "" || reply.State.RefreshingSubscriptionID != due.ID {
+		t.Fatal("conflict did not preserve the scheduled download")
+	}
+	fixture.expectNoRequest()
+	call.reply <- httpsRefreshReply{interval: "1"}
+	worker.expectResult(due.ID, 0, "")
+}
+
 func TestScheduledRefreshSharesManualDownloadAndUsesNewInterval(t *testing.T) {
 	fixture := newRefreshFixture(t)
 	item := fixture.profile("target", new(uint64(1)), fixture.now().Add(-59*time.Minute))

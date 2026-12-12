@@ -110,6 +110,21 @@ func TestParseUnsupportedSubscription(t *testing.T) {
 	}
 }
 
+type unexpectedTransport struct{ t *testing.T }
+
+func (transport unexpectedTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	transport.t.Error("invalid provider address reached HTTP")
+	return nil, fmt.Errorf("unexpected request")
+}
+
+func TestInvalidProviderAddressesStopBeforeHTTP(t *testing.T) {
+	for _, address := range []string{"https:///example.org", "https://example.org/%zz"} {
+		if _, err := fetch(t.Context(), address, unexpectedTransport{t}); err == nil || err.Error() != "Paste a standard HTTPS subscription link." {
+			t.Errorf("unexpected validation result: %v", err)
+		}
+	}
+}
+
 func TestFetchSubscription(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/redirect", func(w http.ResponseWriter, r *http.Request) {

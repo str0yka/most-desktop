@@ -25,6 +25,7 @@ jobs:
   preview:
     if: github.ref == 'refs/heads/main' && inputs.mode == 'preview'
     runs-on: windows-latest
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
         with:
@@ -46,11 +47,26 @@ jobs:
         env:
           HUSKY: '0'
 
+      - name: Install Chromium for Playwright
+        run: npx playwright install chromium --only-shell
+
+      - name: Check client types
+        run: npm run typecheck
+
+      - name: Test the client
+        run: npm run test:client
+
+      - name: Test the browser interface
+        run: npm run test:ui
+
+      - name: Test the Electron window
+        run: npm run test:electron
+
       - name: Check release scripts
         run: node --test scripts/release-notes.test.mjs scripts/publish-github-release.test.mjs
 
-      - name: Test Windows tunnel
-        run: go test ./internal/subscription ./cmd/tunnel
+      - name: Test Windows tunnel and installer helper
+        run: go test ./cmd/installer-helper ./internal/subscription ./cmd/tunnel
 
       - name: Build and package Most for Windows x64
         run: |
@@ -61,11 +77,18 @@ jobs:
             npm run dist:win -- --config.forceCodeSigning=true
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          ./scripts/stage-windows-release.ps1 -UnsignedPreview:$unsigned
         env:
           MOST_UNSIGNED_RELEASE: ${{ inputs.unsigned }}
           WIN_CSC_LINK: ${{ !inputs.unsigned && secrets.WIN_CSC_LINK || '' }}
           WIN_CSC_KEY_PASSWORD: ${{ !inputs.unsigned && secrets.WIN_CSC_KEY_PASSWORD || '' }}
+
+      - name: Check the packaged Windows application
+        run: npm run check:package
+
+      - name: Stage the Windows release
+        run: ./scripts/stage-windows-release.ps1 -UnsignedPreview:($env:MOST_UNSIGNED_RELEASE -eq 'true')
+        env:
+          MOST_UNSIGNED_RELEASE: ${{ inputs.unsigned }}
 
       - name: Generate the release preview
         run: |

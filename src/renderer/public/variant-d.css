@@ -1,0 +1,115 @@
+.variant-d {
+  --next-gutter: 22px;
+  --next-icon-size: 40px;
+  --next-icon-radius: 6px;
+  --next-ink: #f5f5f5;
+  --next-muted: #a4a4a4;
+  --next-surface: #000;
+  --next-field: #000;
+  --next-hover: #141414;
+  --next-selected: #101010;
+  --next-line: #242424;
+  --next-outline: #666;
+  border: 1px solid var(--next-line);
+  border-radius: 12px;
+  background: var(--next-surface);
+  color: var(--next-ink);
+  overflow: hidden;
+  font-family: Inter, "Segoe UI", sans-serif;
+}
+
+body {
+  --next-accent: #55dc87;
+  --next-ascii-ink: #59e99a;
+}
+
+[data-accent="pink"] {
+  --next-accent: #ff9edf;
+  --next-ascii-ink: #ff67ca;
+}
+
+.variant-d.most-app :where(button):focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -3px;
+}
+
+.next-wordmark {
+  display: block;
+  inline-size: auto;
+}
+
+.next-wordmark {
+  block-size: 16px;
+}
+
+.server-flag {
+  inline-size: var(--next-icon-size);
+  block-size: var(--next-icon-size);
+  border-radius: var(--next-icon-radius);
+}
+
+.next-connection {
+  position: relative;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  min-block-size: 227px;
+  padding: 26px var(--next-gutter);
+  background: var(--next-field);
+  text-align: center;
+}
+
+.next-status-announcement {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.next-server-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.next-server {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--next-icon-size) minmax(0, 1fr);
+  align-items: center;
+  gap: 12px;
+  inline-size: 100%;
+  min-block-size: 56px;
+  padding: 8px var(--next-gutter);
+  border: 0;
+  background: var(--next-surface);
+  color: var(--next-ink);
+  text-align: start;
+}
+
+.next-server:not(:disabled):hover {
+  background: var(--next-hover);
+}
+
+.server-flag {
+  outline: 1px solid rgb(255 255 255 / 18%);
+  outline-offset: -1px;
+}
+
+.next-location {
+  display: grid;
+  min-inline-size: 0;
+  gap: 1px;
+}
+
+.next-country {
+  font-size: 14px;
+  font-weight: 560;
+}
+
+.next-city {
+  color: var(--next-muted);
+  font-size: 12px;
+}
