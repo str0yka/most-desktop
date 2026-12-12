@@ -46,11 +46,18 @@ jobs:
         env:
           HUSKY: '0'
 
+      - name: Check TypeScript, client and browser UI
+        run: |
+          npx playwright install chromium --only-shell
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run check:client
+          exit $LASTEXITCODE
+
       - name: Check release scripts
         run: node --test scripts/release-notes.test.mjs scripts/publish-github-release.test.mjs
 
       - name: Test Windows tunnel
-        run: go test ./internal/subscription ./cmd/tunnel
+        run: go test ./cmd/installer-helper ./internal/subscription ./cmd/tunnel
 
       - name: Build and package Most for Windows x64
         run: |
@@ -61,6 +68,8 @@ jobs:
             npm run dist:win -- --config.forceCodeSigning=true
           }
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          npm run check:package
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           ./scripts/stage-windows-release.ps1 -UnsignedPreview:$unsigned
         env:
           MOST_UNSIGNED_RELEASE: ${{ inputs.unsigned }}

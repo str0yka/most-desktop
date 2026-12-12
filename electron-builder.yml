@@ -3,7 +3,8 @@ productName: Most
 directories:
   output: dist/installer
 files:
-  - app/**
+  - app/assets/most.ico
+  - app/out/**
 extraResources:
   - from: dist
     to: tunnel

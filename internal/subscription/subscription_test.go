@@ -334,3 +334,19 @@ func wrap(text string, width int) string {
 	}
 	return wrapped.String() + text
 }
+
+type unexpectedTransport struct{ t *testing.T }
+
+func (transport unexpectedTransport) RoundTrip(*http.Request) (*http.Response, error) {
+	transport.t.Fatal("invalid address reached HTTP transport")
+	return nil, nil
+}
+
+func TestFetchRejectsMalformedBrowserAcceptedURLsBeforeHTTP(t *testing.T) {
+	for _, address := range []string{"https:///example.org", "https://example.org/%zz"} {
+		_, err := fetch(t.Context(), address, unexpectedTransport{t})
+		if err == nil || err.Error() != "Paste a standard HTTPS subscription link." {
+			t.Errorf("unexpected validation result: %v", err)
+		}
+	}
+}

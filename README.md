@@ -37,7 +37,22 @@ Approve the Windows administrator prompt. Most needs it to set up the virtual ne
 2. Select a server.
 3. Select the power button to connect. The connection timer starts once Most verifies the tunnel.
 
-Disconnect before switching servers. Closing Most also disconnects the VPN.
+To switch servers while connected, select a different server. Most reconnects automatically. Closing Most disconnects the VPN.
+
+## Develop and test the client
+
+Run `npm.cmd run dev` and open http://127.0.0.1:5173/ to preview the React interface with simulated data. Reload after editing. This mode works without Go and leaves the desktop build unchanged.
+
+`npm.cmd run build:client` bundles the TypeScript main process, preload and renderer into `app/out/`. Run the following checks after installing dependencies.
+
+```powershell
+npm.cmd run typecheck
+npm.cmd run test:client
+npx.cmd playwright install chromium --only-shell
+npm.cmd run test:ui
+```
+
+See [the UI baseline](tests/ui/README.md) for the comparison environment. Use `npm.cmd run pack:win` for the unpacked application or `npm.cmd run dist:win` for the installer.
 
 ## Contributing
 

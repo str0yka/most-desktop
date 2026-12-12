@@ -26,13 +26,25 @@ jobs:
         with:
           go-version-file: go.mod
 
+      - name: Install dependencies
+        run: npm ci
+        env:
+          HUSKY: '0'
+
+      - name: Check TypeScript, client and browser UI
+        run: |
+          npx playwright install chromium --only-shell
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run check:client
+          exit $LASTEXITCODE
+
       - name: Build and test
         run: |
-          npm ci
-          if ($LASTEXITCODE) { exit $LASTEXITCODE }
           go test ./cmd/installer-helper ./internal/subscription ./cmd/tunnel
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           npm run dist:win
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          npm run check:package
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           node --test scripts/release-notes.test.mjs scripts/publish-github-release.test.mjs
           exit $LASTEXITCODE
