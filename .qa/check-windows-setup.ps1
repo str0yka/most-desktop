@@ -210,6 +210,11 @@ Confirm-Profile
 
 if ($Interactive) { Test-InstallWizard }
 
+# The disposable runner still has the empty encrypted profile from the upgrade.
+node (Join-Path $PSScriptRoot 'check-most-window.cjs')
+if ($LASTEXITCODE) { throw 'The unpacked Most window did not load correctly.' }
+Confirm-Profile
+
 Get-FileHash -LiteralPath $setup, $legacy | Format-Table -AutoSize | Out-String |
   Set-Content -LiteralPath (Join-Path $evidence.FullName 'sha256.txt')
 Write-Host 'Published upgrade, repeat install, quiet removal and DPAPI profile retention passed.'

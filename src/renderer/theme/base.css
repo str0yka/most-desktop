@@ -1,0 +1,51 @@
+@font-face {
+  font-family: Inter;
+  src: url("fonts/inter.ttf") format("truetype");
+  font-weight: 100 900;
+  font-display: swap;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+
+body {
+  display: grid;
+  grid-template-rows: 1fr auto;
+  min-height: 100dvh;
+  margin: 0;
+  background: #111;
+  color: #f5f5f5;
+  color-scheme: dark;
+  font: 14px/1.45 Inter, "Segoe UI", sans-serif;
+}
+
+button, select, input {
+  font: inherit;
+}
+
+button:not(:disabled), select {
+  cursor: pointer;
+}
+
+button:focus-visible, select:focus-visible, input:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 3px;
+}
+
+.most-app {
+  width: 100%;
+  outline: none;
+}
+
+/* Keep the original media boundary for text rasterization after resize. */
+@media (max-width: 900px) {
+  .most-app {
+    min-width: 0;
+  }
+}
+
+.import-error {
+  margin: 8px 0 0;
+  font-size: 12px;
+}

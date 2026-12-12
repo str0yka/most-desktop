@@ -107,6 +107,31 @@ func TestScheduledRefreshSharesManualDownloadAndUsesNewInterval(t *testing.T) {
 	fixture.expectNoRequest()
 }
 
+func TestScheduledRefreshRejectsDifferentSubscriptionWhileBusy(t *testing.T) {
+	fixture := newRefreshFixture(t)
+	active := fixture.profile("active", new(uint64(1)), fixture.now().Add(-2*time.Hour))
+	other := fixture.profile("other", new(uint64(24)), fixture.now())
+	fixture.save([]profile{active, other})
+	worker := fixture.start()
+	if start := worker.next(); start.ID != 0 || start.State.RefreshingSubscriptionID != active.ID {
+		t.Fatal("expected a scheduled refresh")
+	}
+	call := fixture.next(active.ID)
+	worker.send(request{ID: 1, Method: "refreshSubscription", Value: other.ID})
+	rejected := worker.next()
+	const busy = "Wait for the current subscription download to finish."
+	if rejected.ID != 1 || rejected.Error != busy || rejected.SubscriptionRefresh == nil ||
+		rejected.SubscriptionRefresh.SubscriptionID != other.ID || rejected.SubscriptionRefresh.Error != busy ||
+		rejected.State.RefreshingSubscriptionID != active.ID ||
+		!reflect.DeepEqual(rejected.State.Subscriptions[1], summarizeProfile(other)) {
+		t.Fatal("competing refresh should leave the active job and other subscription intact")
+	}
+	fixture.expectNoRequest()
+	call.reply <- httpsRefreshReply{interval: "1"}
+	worker.expectResult(active.ID, 0, "")
+	fixture.expectNoRequest()
+}
+
 func TestScheduledRefreshRetriesFailureAfterRestart(t *testing.T) {
 	for _, manual := range []bool{false, true} {
 		t.Run(fmt.Sprintf("manual=%t", manual), func(t *testing.T) {
@@ -188,6 +213,7 @@ type refreshFixture struct {
 	t      *testing.T
 	path   string
 	url    string
+	epoch  time.Time
 	offset atomic.Int64
 	calls  chan httpsRefreshCall
 }
@@ -195,7 +221,7 @@ type refreshFixture struct {
 func newRefreshFixture(t *testing.T) *refreshFixture {
 	t.Helper()
 	fixture := &refreshFixture{
-		t: t, path: filepath.Join(t.TempDir(), "profiles.bin"), calls: make(chan httpsRefreshCall, 8),
+		t: t, path: filepath.Join(t.TempDir(), "profiles.bin"), epoch: time.Now(), calls: make(chan httpsRefreshCall, 8),
 	}
 	provider := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		call := httpsRefreshCall{r.Method, r.URL.Path, fixture.now(), make(chan httpsRefreshReply, 1)}
@@ -221,11 +247,13 @@ func newRefreshFixture(t *testing.T) *refreshFixture {
 }
 
 func (fixture *refreshFixture) now() time.Time {
-	return time.Now().UTC().Add(time.Duration(fixture.offset.Load()))
+	// Advance the fixture on the same monotonic clock as time.Timer. A small
+	// wall-clock correction must not make an on-time retry look premature.
+	return fixture.epoch.Add(time.Since(fixture.epoch) + time.Duration(fixture.offset.Load())).UTC()
 }
 
 func (fixture *refreshFixture) setTime(at time.Time) {
-	fixture.offset.Store(int64(time.Until(at)))
+	fixture.offset.Store(int64(at.Sub(fixture.epoch.UTC()) - time.Since(fixture.epoch)))
 }
 
 func (fixture *refreshFixture) profile(id string, interval *uint64, updated time.Time) profile {

@@ -1,5 +1,6 @@
 "use strict";
 
+const { build } = require('esbuild');
 const { readFile } = require('node:fs/promises');
 const { createServer } = require('node:http');
 const { dirname, extname, join } = require('node:path');
@@ -7,7 +8,7 @@ const { dirname, extname, join } = require('node:path');
 const host = '127.0.0.1';
 const port = 5173;
 const url = `http://${host}:${port}/`;
-const rendererDirectory = join(__dirname, '..', 'app', 'renderer');
+const rendererDirectory = join(__dirname, '..', 'src', 'renderer');
 const flagDirectory = join(dirname(require.resolve('flag-icons/package.json')), 'flags', '1x1');
 const contentTypes = new Map([
   ['.css', 'text/css; charset=utf-8'],
@@ -19,7 +20,8 @@ const contentTypes = new Map([
 ]);
 
 function resolveAsset(pathname) {
-  if (pathname === '/dev-vpn.js') return join(__dirname, 'dev-vpn.js');
+  if (pathname === '/renderer.js') return join(rendererDirectory, 'index.tsx');
+  if (pathname === '/dev-vpn.js') return join(__dirname, '..', 'src', 'dev', 'index.ts');
   if (pathname === '/favicon.ico') return join(__dirname, '..', 'app', 'assets', 'most.ico');
 
   const flag = /^\/flags\/([a-z]{2}\.svg)$/.exec(pathname);
@@ -46,7 +48,15 @@ const server = createServer(async (request, response) => {
   }
 
   try {
-    let content = await readFile(file);
+    let content;
+    if (file.endsWith('.ts') || file.endsWith('.tsx')) {
+      const result = await build({
+        entryPoints: [file], bundle: true, write: false, platform: 'browser', jsx: 'automatic', target: 'chrome130',
+      });
+      content = result.outputFiles[0].contents;
+    } else {
+      content = await readFile(file);
+    }
     if (pathname === '/index.html') {
       content = content.toString('utf8')
         .replace('<title>Most</title>', '<title>Most (browser dev)</title>')
